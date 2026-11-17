@@ -27,7 +27,8 @@
    "K60",
    "R3_0",
    "XOCT3:L0"
-  ]
+  ],
+  "rfsum": "10k"
  },
  {
   "name": "sys01_each_key",
@@ -200,7 +201,8 @@
    "K82",
    "K83",
    "K84"
-  ]
+  ],
+  "rfsum": "10k"
  },
  {
   "name": "sys02_poly",
@@ -362,7 +364,8 @@
    "K72",
    "DB8",
    "DB16"
-  ]
+  ],
+  "rfsum": "10k"
  },
  {
   "name": "sys03_drawbar_law",
@@ -446,7 +449,8 @@
   "extra_saves": [
    "K60",
    "DB8"
-  ]
+  ],
+  "rfsum": "10k"
  },
  {
   "name": "demo_a_chords",
@@ -543,7 +547,8 @@
      "4": 1
     }
    ]
-  ]
+  ],
+  "rfsum": "10k"
  },
  {
   "name": "demo_b_melody",
@@ -605,7 +610,8 @@
      "135": 0.6
     }
    ]
-  ]
+  ],
+  "rfsum": "10k"
  },
  {
   "name": "demo_c_registration",
@@ -680,6 +686,7 @@
      "135": 1.0
     }
    ]
-  ]
+  ],
+  "rfsum": "10k"
  }
 ]

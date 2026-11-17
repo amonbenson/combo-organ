@@ -1,0 +1,121 @@
+"""Compare the realtime plugdata model against LTspice.
+
+Inputs : sim/plugdata/test/<scenario>_pd.wav (recorded by the generated test patches,
+         ch1 master square, ch2 master sine, ch3..8 card 3..8 square, volts)
+         sim/results/system_results.json (LTspice checks) and, for the demos,
+         sim/results/audio/<scenario>_{square,sine}.wav (LTspice renders, 2.5 V = FS)
+Output : sim/results/plugdata_vs_ltspice.md
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from analyze_system import lsq_levels, db, rms_db  # noqa: E402
+from wavio import read_wav  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+PD = ROOT / "sim" / "plugdata" / "test"
+RES = ROOT / "sim" / "results"
+FULL_SCALE = 2.5
+rows = []
+
+
+def check(sc, what, val, ok):
+    rows.append((sc, what, val, bool(ok)))
+    print(f"{'PASS' if ok else 'FAIL'}  {sc}: {what}: {val}")
+
+
+def load(name):
+    x, sr = read_wav(str(PD / f"{name}_pd.wav"))
+    t = np.arange(len(x)) / sr
+    return t, x
+
+
+def lt_rows():
+    return {(a, b): c for a, b, c, d in json.loads((RES / "system_results.json").read_text())}
+
+
+def sys03():
+    t, x = load("sys03_drawbar_law")
+    vals = []
+    for k in range(11):
+        t0, t1 = (0.012 if k == 0 else 0.025 * k + 0.008), 0.025 * (k + 1)
+        lv, _ = lsq_levels(t, x[:, 3], t0, t1, [60])
+        vals.append(db(lv[60][1]))
+    lt = lt_rows()[("sys03_drawbar_law", "8' level vs drawbar position (dB re one full crosspoint)")]
+    ltv = [float(v) for v in re.findall(r": ([+-]\d+\.\d)", lt)]
+    diffs = [abs(a - b) for a, b in zip(vals[2:], ltv[2:])]
+    txt = ", ".join(f"{0.1*k:.1f}: {v:+.1f} ({l:+.1f})" for k, (v, l) in enumerate(zip(vals, ltv)))
+    check("sys03_drawbar_law", "8' level vs drawbar, plugdata (LTspice)", txt + f"; max diff above 0.1: {max(diffs):.2f} dB",
+          max(diffs) < 1.0 and vals[0] < -60)
+
+
+def sys02():
+    t, x = load("sys02_poly")
+    lv5, _ = lsq_levels(t, x[:, 4], 0.045, 0.080, [72, 79])
+    lv6, _ = lsq_levels(t, x[:, 5], 0.045, 0.080, [84, 88, 91, 96])
+    s5, s6 = db(lv5[72][1]), db(lv6[84][1])
+    check("sys02_poly", "two crosspoints on one tone, plugdata (LTspice +5.67 dB)", f"C5 {s5:+.2f} dB, C6 {s6:+.2f} dB",
+          abs(s5 - 5.67) < 0.7 and abs(s6 - 5.67) < 0.7)
+    w = (t > 0.110) & (t < 0.160)
+    lo = [x[w, 2 + k].min() for k in range(6)]
+    lt = lt_rows()[("sys02_poly", "all 25 keys + all drawbars: lowest card square output")]
+    ltv = [float(v) - 2.45 for v in re.findall(r"card \d: (-?\d+\.\d+) V", lt)]
+    check("sys02_poly", "all keys, all drawbars: lowest card output rel. V_REF, plugdata (LTspice)",
+          ", ".join(f"{a:.2f} ({b:.2f})" for a, b in zip(lo, ltv)), max(abs(a - b) for a, b in zip(lo, ltv)) < 0.4)
+    idle = max(rms_db(t, x[:, 2 + k], 0.005, 0.030) for k in range(6))
+    check("sys02_poly", "idle card outputs, plugdata (model has no diode capacitance)", f"{idle:.0f} dB", idle < -90)
+
+
+def demo(name):
+    t, x = load(name)
+    out = {}
+    for ch, tag in ((0, "square"), (1, "sine")):
+        p = RES / "audio" / f"{name}_{tag}.wav"
+        if not p.exists():
+            continue
+        y, sr = read_wav(str(p))
+        y = y[:, 0] * FULL_SCALE
+        ty = np.arange(len(y)) / sr
+        # rms envelope in 20 ms frames
+        fr = np.arange(0.05, min(t[-1], ty[-1]) - 0.02, 0.02)
+        e_pd = np.array([np.sqrt(np.mean(np.interp(np.arange(a, a + 0.02, 1 / 48e3), t, x[:, ch]) ** 2)) for a in fr])
+        e_lt = np.array([np.sqrt(np.mean(np.interp(np.arange(a, a + 0.02, 1 / 48e3), ty, y) ** 2)) for a in fr])
+        m = e_lt > 0.05 * e_lt.max()
+        d = 20 * np.log10(e_pd[m] / e_lt[m])
+        # long-term spectra (1/3-octave bands 100 Hz..10 kHz)
+        def bands(tt, yy):
+            yu = np.interp(np.arange(0.1, min(t[-1], ty[-1]), 1 / 48e3), tt, yy)
+            P = np.abs(np.fft.rfft(yu * np.hanning(len(yu)))) ** 2
+            f = np.fft.rfftfreq(len(yu), 1 / 48e3)
+            edges = 100 * 2 ** (np.arange(0, 20) / 3)
+            return np.array([10 * np.log10(P[(f >= a) & (f < b)].sum() + 1e-30) for a, b in zip(edges[:-1], edges[1:])])
+        bp, bl = bands(t, x[:, ch]), bands(ty, y)
+        sig = bl > bl.max() - 40
+        sd = np.abs(bp - bl)[sig]
+        check(name, f"{tag} output: rms envelope (20 ms frames) plugdata vs LTspice",
+              f"median {np.median(d):+.2f} dB, 90 % within {np.percentile(np.abs(d), 90):.2f} dB", np.percentile(np.abs(d), 90) < 1.5)
+        check(name, f"{tag} output: 1/3-octave spectrum (bands within 40 dB of max)",
+              f"max deviation {sd.max():.1f} dB, median {np.median(sd):.2f} dB", np.median(sd) < 1.5 and sd.max() < 6)
+
+
+def main():
+    sys03()
+    sys02()
+    for n in ("demo_a_chords", "demo_b_melody", "demo_c_registration"):
+        if (PD / f"{n}_pd.wav").exists():
+            demo(n)
+    out = ["# plugdata model vs LTspice", "", "Generated by `sim/tools/compare_plugdata.py`.", "",
+           "| Scenario | Check | Result | Status |", "| --- | --- | --- | --- |"]
+    out += [f"| {a} | {b} | {c} | {'PASS' if d else 'FAIL'} |" for a, b, c, d in rows]
+    (RES / "plugdata_vs_ltspice.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

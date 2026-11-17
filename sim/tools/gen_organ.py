@@ -27,6 +27,7 @@ FOOTAGES = [("16", -12), ("8", 0), ("4", 12), ("223", 19), ("2", 24), ("135", 28
 FOOT_LABEL = {"16": "16'", "8": "8'", "4": "4'", "223": "2 2/3'", "2": "2'", "135": "1 3/5'"}
 KEYS = range(60, 85)          # C4 .. C6
 CARDS = range(3, 9)           # octave cards 3 .. 8
+RFSUM_DEFAULT = "4.7k"        # master summer feedback (doc: 10k; revision R4, see sim/README.md)
 CL_TONE = "220p"              # tone-node capacitor (revision, see sim/README.md)
 
 # Sine filter values, design document Section 8: R1 C11 C21 R2 C12 C22
@@ -165,13 +166,13 @@ def gen_master_card():
     L = ["* ---- Master card: TOS, 6 drawbar buffers, V_REF, square/sine summers",
          "* Drawbars are driven by set-point voltages VS<f> (pot wiper voltage,",
          "* 1.93 V = off ... 9.99 V = full), see DRAWBAR / DRAWBAR_CV.",
-         f".subckt MASTER_CARD {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN {vs} VP VN"]
+         f".subckt MASTER_CARD {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN {vs} VP VN params: RFSUM={RFSUM_DEFAULT}"]
     L.append(f"XTOS {tos} TOS")
     for f, _ in FOOTAGES:
         L.append(f"XDB{f} VS{f} DB{f} VP VN DRAWBAR_CV")
     L.append("XVR VREF VP VN VREF_GEN")
-    L.append(f"XSSQ {sq} VREF OUTSQ VP VN SUMMER6")
-    L.append(f"XSSN {sn} VREF OUTSIN VP VN SUMMER6")
+    L.append(f"XSSQ {sq} VREF OUTSQ VP VN SUMMER6 RF={{RFSUM}}")
+    L.append(f"XSSN {sn} VREF OUTSIN VP VN SUMMER6 RF={{RFSUM}}")
     L.append(".ends MASTER_CARD\n")
     return "\n".join(L)
 
@@ -243,7 +244,8 @@ def gen_system(sc: dict) -> str:
     sq = " ".join(f"SQ{n}" for n in CARDS)
     sn = " ".join(f"SN{n}" for n in CARDS)
     L.append("* ---- slot 1: master card")
-    L.append(f"XMASTER {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN {vs} VP VN MASTER_CARD")
+    L.append(f"XMASTER {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN {vs} VP VN MASTER_CARD"
+             + (f" RFSUM={sc['rfsum']}" if "rfsum" in sc else ""))
     L.append("* ---- slot 2: key card")
     L.append(f"XKEYCARD {' '.join(f'G{m}' for m in KEYS)} {' '.join(f'K{m}' for m in KEYS)} VP VN KEY_CARD")
     L.append("* ---- slots 3..8: octave cards 8..3 (key staircase + divider chain)")

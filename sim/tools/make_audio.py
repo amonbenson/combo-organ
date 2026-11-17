@@ -27,15 +27,28 @@ SYS = ROOT / "sim" / "ltspice" / "system"
 OUT = ROOT / "sim" / "results" / "audio"
 FS = 48000
 FULL_SCALE = 2.5     # volts at the master output that map to 0 dBFS
+RFSUM_FINAL = 4.7e3  # master summer feedback of the final design (revision R4)
+
+
+def ohms(v):
+    v = str(v)
+    return float(v[:-1]) * 1e3 if v.lower().endswith("k") else float(v)
 
 
 def render(name):
+    import json
+    sc = json.loads((SYS / f"{name}.json").read_text())
+    # A run simulated with another summer feedback is rescaled to the final design. This is
+    # exact as long as the summer did not clip (checked below: |out| far below the 8 V headroom).
+    gain = RFSUM_FINAL / ohms(sc.get("rfsum", RFSUM_FINAL))
     r = RawRead(str(SYS / f"{name}.raw"))
     t = r["time"]
     OUT.mkdir(parents=True, exist_ok=True)
     for sig, tag in (("V(OUTSQ)", "square"), ("V(OUTSIN)", "sine")):
         # 4x oversample then box-average down to FS (simple anti-alias)
-        _, y4 = resample(t, r[sig], 4 * FS, 0.0, t[-1])
+        sim = r[sig]
+        assert np.abs(sim).max() < 7.0, f"{name}: summer close to clipping, rescaling not exact"
+        _, y4 = resample(t, sim * gain, 4 * FS, 0.0, t[-1])
         n = len(y4) // 4 * 4
         y = y4[:n].reshape(-1, 4).mean(axis=1)
         fade = int(0.005 * FS)
@@ -53,7 +66,8 @@ def render(name):
             w.setsampwidth(2)
             w.setframerate(FS)
             w.writeframes(pcm.tobytes())
-        print(f"wrote {p.relative_to(ROOT)}  ({len(y)/FS:.2f} s, peak {20*np.log10(peak+1e-12):.1f} dBFS)")
+        print(f"wrote {p.relative_to(ROOT)}  ({len(y)/FS:.2f} s, peak {20*np.log10(peak+1e-12):.1f} dBFS, "
+              f"summer gain correction x{gain:.2f})")
 
 
 if __name__ == "__main__":

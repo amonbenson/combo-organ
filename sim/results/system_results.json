@@ -49,9 +49,9 @@
  ],
  [
   "sys02_poly",
-  "master square output swing, full organ",
-  "-5.49 .. 7.26 V",
-  true
+  "master square output swing, all 25 keys + all drawbars (RFSUM 10k)",
+  "-5.49 .. 7.26 V - summer internally saturated (10.45 V), see sys02b_summer",
+  false
  ],
  [
   "sys02_poly",
@@ -63,6 +63,24 @@
   "sys02_poly",
   "35..60 ms after releasing all keys: total rms of the noisiest card output",
   "-70.5 dB",
+  true
+ ],
+ [
+  "sys02b_summer",
+  "RFSUM = 4.7k: summer output, C4+C5 / all 25 keys (all drawbars)",
+  "3.54 V / 10.42 V (saturation 10.45 V)",
+  true
+ ],
+ [
+  "sys02b_summer",
+  "RFSUM = 10k: summer output, C4+C5 / all 25 keys (all drawbars)",
+  "4.77 V / 10.45 V (saturation 10.45 V)",
+  true
+ ],
+ [
+  "sys02b_summer",
+  "headroom: crosspoints at full drawbar that may be high at once before the summer clips",
+  "10k: about 40 (ten fingers x 6 drawbars = 60 clips); 4.7k: about 85 -> RFSUM = 4.7k adopted (R4)",
   true
  ],
  [

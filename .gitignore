@@ -16,3 +16,5 @@ sim/results/tmp/
 *.result.json
 
 .venv/
+sim/plugdata/*.console.txt
+sim/plugdata/test/*.wav
