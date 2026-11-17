@@ -65,6 +65,14 @@ def lsq_levels(t, y, t0, t1, tones, harmonics=(1, 3, 5, 7, 9), fs=48e3):
     return out, float(np.sqrt(np.mean(resid ** 2)))
 
 
+def rms_db(t, y, t0, t1):
+    """Total rms after removing mean and linear trend, in dB relative to the
+    rms of one full-drawbar crosspoint fundamental (REF / sqrt 2)."""
+    tu, yu = resample(t, y, 48e3, t0, t1)
+    yu = yu - np.polyval(np.polyfit(tu - tu.mean(), yu, 1), tu - tu.mean())
+    return float(20 * np.log10(np.sqrt(np.mean(yu ** 2)) / (REF / np.sqrt(2)) + 1e-15))
+
+
 def expected_tones(key, drawbars):
     return {key + o: f for f, o in FOOTAGES if drawbars.get(f, 0) > 0.25}
 
@@ -92,7 +100,8 @@ def sys01(r, sc):
             sin_h3 += [20 * np.log10(sl[m][3] / sl[m][1]) for m in mine if 3 in sl[m]]
     check(sc["name"], "key -> tone mapping for all 25 keys (6 tones each, Section 6 / 9)",
           "all correct" if not bad_map else f"wrong: {bad_map}", not bad_map)
-    check(sc["name"], "highest idle tone node while a key is held", f"{max(worst_idle):.2f} V (keyed > 2.6 V)", max(worst_idle) < 1.5)
+    check(sc["name"], "highest non-keyed tone node (incl. release tail of the previous key 20 ms earlier)",
+          f"{max(worst_idle):.2f} V (output diode D_O conducts above ~2.7 V; keyed nodes sit at ~2.95 V)", max(worst_idle) < 2.6)
     check(sc["name"], "level of every keyed tone on its card square output (150 crosspoints)",
           f"{min(lv_all):+.2f} .. {max(lv_all):+.2f} dB re one crosspoint", min(lv_all) > -1.0 and max(lv_all) < 0.5)
     check(sc["name"], "3rd harmonic on the card sine outputs (all keyed tones)",
@@ -103,13 +112,9 @@ def sys01(r, sc):
 def sys02(r, sc):
     t = r["time"]
     # idle floor: all tones on all card outputs, window 5..30 ms
-    idle = []
-    for n in CARDS:
-        tones = [12 * (n + 1) + i for i in range(12) if (n, i) in USED]
-        lv, rms = lsq_levels(t, r[f"V(SQ{n})"], 0.005, 0.030, tones, harmonics=(1,))
-        idle.append(max(db(lv[m][1]) for m in tones))
+    idle = [rms_db(t, r[f"V(SQ{n})"], 0.005, 0.030) for n in CARDS]
     out_rms = np.sqrt(np.mean(resample(t, r["V(OUTSQ)"], 48e3, 0.005, 0.030)[1] ** 2))
-    check(sc["name"], "idle (no key): strongest tone on any card output", f"{max(idle):.1f} dB re one crosspoint", max(idle) < -70)
+    check(sc["name"], "idle (no key): total rms of the noisiest card square output", f"{max(idle):.1f} dB re one crosspoint", max(idle) < -70)
     check(sc["name"], "idle (no key): master square output rms", f"{out_rms*1e6:.1f} uV", out_rms < 1e-3)
     # summing: C4 + C5 together -> C5 (card 5) and C6 (card 6) are fed twice
     lv5, _ = lsq_levels(t, r["V(SQ5)"], 0.045, 0.080, [72, 79])
@@ -127,12 +132,8 @@ def sys02(r, sc):
     oq = r["V(OUTSQ)"][(t > 0.1) & (t < 0.22)]
     check(sc["name"], "master square output swing, full organ", f"{oq.min():.2f} .. {oq.max():.2f} V", oq.min() > -10 and oq.max() < 10)
     # after release everything silent again
-    post = []
-    for n in CARDS:
-        tones = [12 * (n + 1) + i for i in range(12) if (n, i) in USED]
-        lv, _ = lsq_levels(t, r[f"V(SQ{n})"], 0.195, 0.220, tones, harmonics=(1,))
-        post.append(max(db(lv[m][1]) for m in tones))
-    check(sc["name"], "35 ms after releasing all keys: strongest tone", f"{max(post):.1f} dB", max(post) < -60)
+    post = [rms_db(t, r[f"V(SQ{n})"], 0.195, 0.220) for n in CARDS]
+    check(sc["name"], "35..60 ms after releasing all keys: total rms of the noisiest card output", f"{max(post):.1f} dB", max(post) < -60)
 
 
 # ----------------------------------------------------------------- sys03
@@ -163,6 +164,8 @@ def main():
     p = RES / "system_results.json"
     if p.exists():
         old = {tuple(x[:2]): x for x in json.loads(p.read_text())}
+    done = {x[0] for x in rows}
+    old = {k: v for k, v in old.items() if k[0] not in done}   # replace re-analysed scenarios
     for x in rows:
         old[tuple(x[:2])] = list(x)
     allrows = sorted(old.values(), key=lambda x: x[0])
