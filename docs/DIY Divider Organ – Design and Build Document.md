@@ -469,7 +469,24 @@ The whole instrument was simulated in LTspice: all 150 crosspoints, 65 choppers,
 
 ### Results
 
-SYSTEM_RESULTS_TABLE
+| Check | Result |
+| --- | --- |
+| Crosspoint | 134 µA at V\_D = 10 V, 54 µA at 6 V, 0 at 2 V; a released key draws 0.52 mA per crosspoint |
+| Key → tone mapping, all 25 keys alone (generated backplane staircase) | every key sounds exactly its 6 tones, on the right octave card |
+| Level of all 150 crosspoints | −0.37 … −0.21 dB relative to one crosspoint |
+| Two crosspoints on one tone | +5.67 dB (ideal +6.02) |
+| Idle (no key), with C\_L | −75 dB on the noisiest card output (−59 dB for E7 without C\_L) |
+| All 25 keys, all drawbars | mixers in range (card 5: −5.2 V); drawbar bus 9.87 V; master summers clip only for this unmusical 150-crosspoint cluster |
+| Drawbar law | 0.2 → −24.5 dB, 0.5 → −7.9 dB, 1.0 → −0.3 dB |
+| Key envelope | tone starts 2.1 ms after the key press, full at 4.7 ms; fades 4.7–14.5 ms after the release |
+| Sine filters (incl. Monte-Carlo 1 % / 2 %) | 3rd harmonic ≤ −30.4 dBc, ripple ≤ 1.3 dB (card 7: ≤ −46.7 dBc) |
+| Divider chain from the Pico 2 C8 | exact to 0.0002 cent, 50 % duty, 0.26 V low under load |
+| Any-key detector | Pico input 0 / 3.18 V; 2.0 ms after the first key, 13 ms after the last release; legato holds |
+| Percussion (full instrument) | 2⅔′ tone −1.2 dB at the attack, −14 dB 150 ms later; legato notes get no new attack; DAC 7.8 V, ripple 0.8 mV |
+| Overdrive (JFET) | DRIVE 0 clean; DRIVE 1: single note 2.4 % THD (H2 −32.5 dBc), full chord 21 % with 6.6 dB compression |
+| Master summer and output | 0.00 dB per input; high-pass 15.8 Hz |
+
+The realtime plugdata model, generated from the same values, reproduces these results (`sim/results/plugdata_vs_ltspice.md`).
 
 ### Open items (not simulated)
 
