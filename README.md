@@ -1,22 +1,24 @@
 # DIY Divider Organ
 
-A 25-key (C4–C6) divider organ with six drawbars (16′, 8′, 4′, 2⅔′, 2′, 1⅗′),
+A 25-key (C3–C5) divider organ with six drawbars (16′, 8′, 4′, 2⅔′, 2′, 1⅗′),
 DC keying through a diode crosspoint matrix, and a square and a sine output.
 The design is described in
 [docs/DIY Divider Organ – Design and Build Document.md](docs/DIY%20Divider%20Organ%20–%20Design%20and%20Build%20Document.md).
 
 ## How the instrument works (summary)
 
-- **Tone generation.** A top-octave synthesizer (TOS) produces the 12 notes
-  C9–B9 as 0/12 V squares. Each octave card halves the 12 squares of the card
-  above with six CD4013s, so the divider chain produces every octave from 8
-  down to 3. The 65 tones C3–E8 are used, and all of them are always running.
+- **Tone generation.** A Raspberry Pi Pico 2 acts as top-octave synthesizer
+  (TOS): 12 PIO state machines produce the notes C8–B8, crystal-accurate to
+  0.1 cent, with tune and vibrato. Level shifters make them 0/12 V squares.
+  Each octave card halves the 12 squares of the card above with six CD4013s,
+  so the divider chain produces every octave from 7 down to 2. The 65 tones
+  C2–E7 are used, and all of them are always running.
 - **Drawbars are DC.** Each drawbar is a potentiometer voltage (2 V = off …
   10 V = full) buffered onto a drawbar bus. No audio passes through a drawbar
   or a key contact.
 - **Keys are DC.** A key contact drives a buffered key line: −2 V when
-  released, about +10 V when pressed. An RC on the key path shapes attack and
-  release.
+  released, +9.7 V when pressed. An RC at the buffer input shapes attack
+  (2.8 ms) and release (16.7 ms).
 - **Crosspoint = keyed current source.** For every key × footage (150
   crosspoints) the drawbar bus feeds a current of
   I_T ≈ (V_D − 3.65 V) / 49 kΩ through R_A = 22 kΩ, R_B = 27 kΩ and the feed
@@ -39,52 +41,80 @@ The design is described in
 - **Hardware partitioning.** Eight cards share a DIN 41612 backplane: a
   master card (TOS, drawbar buffers, V_REF, master summers and outputs), a key
   card (25 key buffers), and six *identical* octave-card PCBs. The backplane
-  "key staircase" shifts every key by 12 pins per slot. On card n, key-window
-  pin p carries key 12n + p − 16, so every footage lands on the same pins on
-  every card. Only the fitted crosspoints and the filter capacitors differ.
+  "key staircase" shifts every key by 12 pins per slot. On card n (n = 2…7),
+  key-window pin p carries key 12n + p − 16, so every footage lands on the same
+  pins on every card. Only the fitted crosspoints and the filter values differ.
 
 ## Repository layout
 
 ```
-docs/                      design document (source of truth for the circuit)
+docs/                      design document (source of truth for the circuit, revision 2)
+firmware/
+  pico-tos/                (future) Raspberry Pi Pico 2 TOS firmware; interface spec in its README
 sim/
   ltspice/
     lib/organ_models.lib   device models (1N4148, TL07x, NE5532, key switch)
     lib/organ_blocks.lib   hand-written subcircuits (crosspoint, chopper, key buffer, ...)
-    lib/organ_cards.lib    GENERATED card subcircuits (octave cards 3..8, key card, master card)
+    lib/organ_cards*.lib   GENERATED card subcircuits (octave cards 2..7, key card, master card)
     tb/                    block-level testbenches (tb01 ... tb07)
     system/                GENERATED full-instrument netlists, one per playing scenario
-  tools/                   Python: netlist generator, raw reader, verification, audio export
-  results/                 verification reports and audio samples (WAV)
+  plugdata/                GENERATED realtime Pure Data / plugdata model (open organ.pd)
+  tools/                   Python: spec, generators, raw reader, runner, verification, audio export
+  results/                 verification reports, figures and audio samples (WAV)
   falstad/                 earlier small-scale CircuitJS test circuit
 hardware/
   schematics/              (future) KiCad schematics
   pcb/                     (future) PCB layouts
 ```
 
-See [sim/README.md](sim/README.md) for the simulation approach, results, and
-the design revisions the simulation led to.
+See [sim/README.md](sim/README.md) for the simulation approach, results, and the design
+revisions the simulation led to. Everything pitch- and value-related comes from
+[sim/tools/organ_spec.py](sim/tools/organ_spec.py).
 
 ## Quick start
 
-Requires LTspice (24 or later) and Python 3 with numpy.
+Requires LTspice (24 or later) and Python 3; for the scripts:
 
 ```bash
-python sim/tools/verify_blocks.py
+python -m venv .venv
 ```
 
 ```bash
-python sim/tools/gen_organ.py
+.venv/Scripts/python -m pip install -r requirements.txt
+```
+
+Regenerate everything from the spec:
+
+```bash
+.venv/Scripts/python sim/tools/make_scenarios.py
 ```
 
 ```bash
-bash sim/tools/run_sims.sh sim/ltspice/system/sys01_each_key.cir
+.venv/Scripts/python sim/tools/gen_organ.py
 ```
 
 ```bash
-python sim/tools/analyze_system.py
+.venv/Scripts/python sim/tools/gen_testbenches.py
 ```
 
 ```bash
-python sim/tools/make_audio.py
+.venv/Scripts/python sim/tools/gen_plugdata.py
+```
+
+Verify the blocks, then run the full instrument (resumable, memory-guarded, max 3 parallel runs):
+
+```bash
+.venv/Scripts/python sim/tools/verify_blocks.py
+```
+
+```bash
+.venv/Scripts/python sim/tools/run_sims.py sim/ltspice/system/sys01_each_key_0.cir sim/ltspice/system/sys01_each_key_1.cir sim/ltspice/system/sys01_each_key_2.cir sim/ltspice/system/sys01_each_key_3.cir sim/ltspice/system/sys02_poly.cir sim/ltspice/system/sys03_drawbar_law.cir sim/ltspice/system/demo_a_chords.cir sim/ltspice/system/demo_b_melody.cir sim/ltspice/system/demo_c_registration.cir
+```
+
+```bash
+.venv/Scripts/python sim/tools/analyze_system.py
+```
+
+```bash
+.venv/Scripts/python sim/tools/make_audio.py
 ```

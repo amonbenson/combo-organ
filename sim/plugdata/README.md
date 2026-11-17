@@ -2,8 +2,13 @@
 
 Open [organ.pd](organ.pd) in plugdata (tested with plugdata 0.9.3). DSP starts automatically.
 
-- **Play** C4–C6 from a MIDI keyboard (`notein`) or the on-screen keyboard (ELSE `keyboard`).
-- **Drawbars** 16′ 8′ 4′ 2⅔′ 2′ 1⅗′, 0 (off) … 8 (full); the default is 8 8 8 0 0 0.
+- **Play** C3–C5 (MIDI 48–72) from a MIDI keyboard (`notein`) or the on-screen keyboard (ELSE `keyboard`).
+- **Drawbars** 16′ 8′ 4′ 2⅔′ 2′ 1⅗′, like real drawbars: pushed in at the top = 0, pulled
+  out at the bottom = 8. The default is 8 8 8 0 0 0.
+- **TOS controls** of the Pico 2: tune ±50 cent, and linear vibrato depth (%) and rate (Hz),
+  recomputed every 1 ms like the firmware.
+- **Percussion** (prototype, Hammond-like): `perc on`, `3rd (2 2/3') / 2nd (4')`, `soft`,
+  `fast` toggles. See below.
 - **Output**: crossfade between the master sine and master square outputs, plus volume. 2.5 V
   at the output jack = 0 dBFS (the same scale as the LTspice WAV renders in
   [../results/audio](../results/audio)).
@@ -16,11 +21,11 @@ there, not in the patches.
 | File | Circuit block | How it is modelled |
 | --- | --- | --- |
 | `organ_engine.pd` | whole instrument | message input `key <midi> <vel>`, `drawbar <0..5> <0..8>`, `tune <factor>`; outputs in volts |
-| `tos~.pd` | TOS + divider chain | 12 `phasor~` at the octave-3 frequencies. Octave n = `wrap~(2^(n-3) · phase)`, which is exactly what n−3 cascaded toggle flip-flops produce (phase-locked octaves, coincident rising edges) |
+| `tos~.pd` | Pico 2 TOS + divider chain | 12 `phasor~` at the octave-2 frequencies (Pico C8–B8, quantised to its 150 MHz clock, divided by 64). Octave n = `wrap~(2^(n-2) · phase)`, which is exactly what n−2 cascaded toggle flip-flops produce (phase-locked octaves, coincident rising edges). Inlet: tune/vibrato factor |
 | `blsquare~.pd` | raw squares | band-limited 0/1 square from the phase (PolyBLEP built from arithmetic only, so it runs on 12-channel signals and does not alias) |
 | `keyline~.pd` | key buffer (revised) | `rpole~` one-pole toward +9.69 V (τ 2.76 ms, contact closed) or −2.0 V (τ 16.7 ms, open) |
 | backplane (in `organ_engine.pd`) | key staircase | 25 key lines wired into a 52-channel key window per card: pin p of card n ← key 12n + p − 16 |
-| `octave_card~.pd` | octave card (identical for n = 3…8) | per footage, a 12-channel slice of the key window (pins 28−o … 39−o) |
+| `octave_card~.pd` | octave card (identical for n = 2…7) | per footage, a 12-channel slice of the key window (pins 28−o … 39−o) |
 | ↳ crosspoints | R_A, R_B, D_F, D_C | `I = max(0, min(I_D, (V_K − 2.8 V)/27 kΩ))`. I_D is the full-key current set by the drawbar; the second term is the clamp diode holding Y at V_K + 0.6 V while the key line ramps (diodes as `min~`/`max~`) |
 | ↳ chopper | D_S, D_O | tone current × raw square |
 | ↳ mixer | TL074, 1.5 kΩ ∥ 4.7 nF | −1.5 kΩ · ΣI, `lop~` 22.6 kHz, clipped at the op-amp swing |
@@ -28,8 +33,28 @@ there, not in the patches.
 | drawbars (in `organ_engine.pd`) | pot + NE5532 | wiper voltage from the 2.4k/10k/2.4k divider, limited to 9.8 V, converted to I_D with a soft diode knee fitted to LTspice tb01 (0.3 µA rms error) |
 | master (in `organ_engine.pd`) | summers + output | inverting sum (gain RFSUM/10k), op-amp swing about V_REF, 15.9 Hz high-pass |
 
-Not modelled: the −70 dB idle leakage through the diode capacitances (see R1 in
+Not modelled: the −75 dB idle leakage through the diode capacitances (see R1 in
 [../README.md](../README.md)) and the 2 ms key-contact bounce.
+
+### Percussion (prototype, not in the LTspice model yet)
+
+The idea is meant to be cheap to build in this DC-keyed design. A single decaying voltage
+A·exp(−t/τ) is added to the **4′ (2nd harmonic) or 2⅔′ (3rd harmonic) drawbar bus**, so every
+crosspoint of that footage already "has" percussion and no extra crosspoints are needed.
+
+- **Single trigger**, like a Hammond: the envelope fires only when the first key goes down after
+  all keys were up. Legato notes get no new percussion. All notes of a chord share it.
+- Normal: A = 8 V, soft: A = 4.5 V. Fast: τ = 150 ms, slow: τ = 500 ms (constants
+  `PERC_*` in [../tools/gen_plugdata.py](../tools/gen_plugdata.py)).
+- The bus is limited to 9.8 V, so percussion only has headroom when the drawbar of that footage
+  is pushed in (the classic Hammond way: 16′ 8′ with 2⅔′ or 4′ percussion).
+- Possible hardware: diode-OR of the 25 key lines → comparator ("any key down") → one-shot that
+  charges a capacitor, which then discharges through R (τ switch) → a summing input of the 4′ and
+  2⅔′ drawbar buffers (harmonic switch, soft/normal by a resistor).
+
+Checked in plugdata: C3 alone sends its 2⅔′ tone G4 to full crosspoint level, then it decays
+over about 250 ms (fast). A legato E3 adds no burst, and pressing C3 again after releasing
+everything retriggers.
 
 ### Multichannel rule
 
@@ -42,7 +67,7 @@ and `else/sum~` see multichannel signals; every oscillator and filter runs singl
 
 The `test_<scenario>.pd` patches replay the LTspice scenarios (same key and drawbar
 timings) through `organ_engine` and record `test/<scenario>_pd.wav`: master square, master
-sine, and card 3…8 square outputs, as 32-bit float volts. Running them headless is not possible,
+sine, and card 2…7 square outputs, as 32-bit float volts. Running them headless is not possible,
 so [../tools/run_pd.sh](../tools/run_pd.sh) opens each test in a fresh plugdata instance and
 closes it after the recording. Then run [../tools/compare_plugdata.py](../tools/compare_plugdata.py).
 Results: [../results/plugdata_vs_ltspice.md](../results/plugdata_vs_ltspice.md).

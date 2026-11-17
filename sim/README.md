@@ -1,87 +1,112 @@
 # Simulation (LTspice)
 
-Simulation of the complete instrument at transistor-free, component level:
-every one of the 150 crosspoints, 65 choppers, 72 dividers, 25 key buffers,
-6 drawbar buffers, 6 mixers, 12 Sallen-Key stages, V_REF and the master
-summers is in the netlist. The design document is the specification. Where
-the simulation showed that a part of it would not work as intended with
-real component behaviour, the circuit was revised. Those revisions are
-listed below, with their reasons.
+Simulation of the complete instrument at component level: every one of the 150 crosspoints,
+65 choppers, 72 dividers, 25 key buffers, 6 drawbar buffers, 6 mixers, 12 Sallen-Key stages,
+V_REF and the master summers is in the netlist. The design document
+([../docs](../docs)) is the specification. Where the simulation showed that a part of it would
+not work as intended with real component behaviour, the circuit was revised. Those revisions
+(R1–R6) are listed below and are carried over into the design document (revision 2).
+
+Current pitch layout: keys C3–C5, tones C2–E7 on octave cards 2–7, TOS = Raspberry Pi Pico 2
+producing C8–B8. Everything pitch-related comes from [tools/organ_spec.py](tools/organ_spec.py).
 
 ## Approach
 
 1. **Models** ([ltspice/lib/organ_models.lib](ltspice/lib/organ_models.lib)).
-   1N4148 from the LTspice standard library, including its junction
-   capacitance (4 pF) and reverse recovery. LTspice ships no TL074, NE5532 or
-   CD4013 model, so:
-   - TL07x and NE5532 use LTspice's documented `UniversalOpAmp2` level-2
-     macromodel with datasheet-typical gain-bandwidth, slew rate, output
-     headroom and **output current limit** (26 mA / 38 mA).
-   - A CD4013 half is the LTspice `DFLOP` primitive at 12 V logic with a
-     300 Ω output resistance.
-   - The TOS is ideal: 12 equal-tempered 0/12 V squares C9–B9 with 300 Ω
-     source resistance (see open items).
-2. **Blocks** ([ltspice/lib/organ_blocks.lib](ltspice/lib/organ_blocks.lib)),
-   each verified on its own by a testbench in [ltspice/tb](ltspice/tb).
-3. **Cards and system are generated**
-   ([tools/gen_organ.py](tools/gen_organ.py)). The crosspoint map and the
-   backplane key staircase are not typed in. They are derived from the two
-   rules of the design document (tone = key + footage offset; key-window pin
-   p on card n carries key 12n + p − 16), and the result is asserted against
-   the Section 6 table: 150 crosspoints, 12/24/30/45/33/6 per card, 65 tones
-   C3–E8, identical pin ranges.
-4. **Scenarios**: [tools/scenarios.json](tools/scenarios.json) describes key
-   presses and drawbar settings over time. The generator writes one
-   full-instrument netlist per scenario into [ltspice/system](ltspice/system).
-5. **Checks** are scripted ([tools/verify_blocks.py](tools/verify_blocks.py),
+   1N4148 from the LTspice standard library, including its junction capacitance (4 pF) and
+   reverse recovery. LTspice ships no TL074, NE5532 or CD4013 model, so:
+   - TL07x and NE5532 use LTspice's documented `UniversalOpAmp2` level-2 macromodel with
+     datasheet-typical gain-bandwidth, slew rate, output headroom and **output current
+     limit** (26 mA / 38 mA).
+   - A CD4013 half is the LTspice `DFLOP` primitive at 12 V logic with a 300 Ω output resistance.
+   - The TOS is the Pico 2 frequency plan: 12 ideal 0/12 V squares at F_SYS / (2 N) with the
+     integer half-periods N of [tools/organ_spec.py](tools/organ_spec.py) (≤ 0.08 cent from
+     equal temperament), 300 Ω, free-running start phases.
+2. **Single source of truth**: [tools/organ_spec.py](tools/organ_spec.py) holds the key and
+   card ranges, the expected crosspoint table, the sine-filter values, the Pico 2 plan and the
+   revised component values. The LTspice generator, the testbench generator, the plugdata
+   generator, the checks and the design-document tables ([tools/doc_tables.py](tools/doc_tables.py))
+   all import it.
+3. **Blocks** ([ltspice/lib/organ_blocks.lib](ltspice/lib/organ_blocks.lib)), each verified on its
+   own testbench in [ltspice/tb](ltspice/tb). The pitch-dependent testbenches (tb05, tb05b,
+   tb06) are written by [tools/gen_testbenches.py](tools/gen_testbenches.py).
+4. **Cards and system are generated** ([tools/gen_organ.py](tools/gen_organ.py)). The crosspoint
+   map and the backplane key staircase are derived from the two rules of the design document
+   (tone = key + footage offset; key-window pin p on card n carries key 12n + p − 16) and
+   asserted against the Section 6 table: 150 crosspoints, 12/24/30/45/33/6 per card, 65 tones
+   C2–E7.
+5. **Scenarios**: [tools/make_scenarios.py](tools/make_scenarios.py) writes
+   [tools/scenarios.json](tools/scenarios.json) (key presses and drawbar settings over time).
+   The generator writes one full-instrument netlist per scenario into [ltspice/system](ltspice/system).
+6. **Checks** are scripted ([tools/verify_blocks.py](tools/verify_blocks.py),
    [tools/analyze_system.py](tools/analyze_system.py)) and write
    [results/block_results.md](results/block_results.md) and
    [results/system_results.md](results/system_results.md).
-6. **Audio**: [tools/make_audio.py](tools/make_audio.py) renders the master
-   square and sine outputs of the demo scenarios to WAV in
-   [results/audio](results/audio).
+7. **Audio**: [tools/make_audio.py](tools/make_audio.py) renders the master square and sine
+   outputs of the demo scenarios to WAV in [results/audio](results/audio).
 
-A full-system run costs about 1.7 s of CPU per simulated millisecond
-(roughly 565 000 square-wave edges per second of organ time), so a 1.7 s
-audio demo takes about 45–60 min.
+## Running simulations: speed, memory, resume
+
+```bash
+python sim/tools/run_sims.py sim/ltspice/system/demo_a_chords.cir sim/ltspice/system/sys02_poly.cir
+```
+
+[tools/run_sims.py](tools/run_sims.py) is the only way the long runs are started:
+
+- **Resumable.** A run is split into 100 ms segments. Each segment loads the state saved by the
+  previous one (`.loadstate`/`.savestate`), so time simply continues. After an interruption
+  (crash, reboot, killed job), the same command continues at the first unfinished segment.
+  The analysis tools stitch `<name>.seg*.raw` together. Resuming a segment reproduces an
+  uninterrupted run to within 1 mV.
+- **Memory-guarded.** At most 3 runs at once. A segment starts only with ≥ 6 GB of free RAM; below
+  3 GB the newest run is killed and requeued. Six simultaneous full-instrument runs had
+  previously exhausted the PC. One LTspice instance itself needs only about 100 MB. The raw
+  reader ([tools/ltraw.py](tools/ltraw.py)) memory-maps the result files and converts one signal
+  at a time, so multi-GB results are never loaded as a whole.
+- **Speed.** Cost per simulated millisecond of the full instrument:
+
+  | Measure | Cost |
+  | --- | --- |
+  | old pitch (tones C3–E8) | 1.7 s/ms |
+  | one octave lower (all squares at half the frequency) | 0.7 s/ms |
+  | + ideal, phase-equivalent divider outputs instead of 72 flip-flops (`fast_dividers`) | 0.37 s/ms |
+
+  Waveform compression, a looser truncation tolerance, gear integration, slower edges and the
+  alternate solver gave no gain. The ideal-divider library (`organ_cards_fast.lib`) is used
+  for the mapping, drawbar-law and audio runs. The real CD4013 chain stays in the smoke test,
+  in sys02 and in tb06, which verify the divider chain itself. With 3 runs in parallel, the
+  complete system verification takes about 7 min of wall time, and the three 1.7 s audio
+  demos about 20 min.
 
 ## Design revisions found by simulation
 
 ### R1 – Tone-node capacitor C_L = 220 pF (C0G) per tone (65 parts)
 
-The Falstad check reported ≤ −132 dB with no key pressed, but its diodes
-have no capacitance. With the real 1N4148 (C_j ≈ 1.5–4 pF), every rising
-12 V edge of a raw square couples through D_S into the floating tone node
-of an *idle* tone. The node is lifted until D_O conducts, and a charge packet
-goes into the mixer at every period. Leakage grows with frequency: E8 idles
-at **−53.5 dB** and C5 at −73 dB relative to one crosspoint at full drawbar
-(tb02). All 65 tones leak all the time, which would be audible as a whine
-when no key is pressed.
+The Falstad check reported ≤ −132 dB with no key pressed, but its diodes have no capacitance.
+With the real 1N4148 (C_j ≈ 1.5–4 pF), every rising 12 V edge of a raw square couples through
+D_S into the floating tone node of an *idle* tone. The node is lifted until D_O conducts, and a
+charge packet goes into the mixer at every period. Leakage grows with frequency: the top tone
+E7 idles at **−59 dB** relative to one crosspoint at full drawbar (tb02; −53.5 dB for E8 before
+the octave shift). All 65 tones leak all the time, which would be audible as a whine when no
+key is pressed.
 
-A 220 pF capacitor from each tone node to AGND makes the coupled step only
-about 0.1 V, so D_O never conducts. Idle leakage drops to **−84 dB** (E8)
-and −106 dB (C5) (tb02b). The cost is a slower rise of the tone node while
-a key is held, which matters only for the top tone at the lowest drawbar
-level: −0.6 dB at E8, V_D = 4 V (tb02b). 100 pF (−77 dB) or 470 pF (−90 dB,
-−1.8 dB loss) are the alternatives.
+A 220 pF capacitor from each tone node to AGND makes the coupled step only about 0.1 V, so D_O
+never conducts. Idle leakage drops to **−89 dB** (E7) and −111 dB (C4) (tb02b). The cost is a
+slower rise of the tone node while a key is held: −0.15 dB for E7 at V_D = 4 V.
 
 ### R2 – Key buffer: envelope RC moved to the TL074 input
 
-Document circuit: TL074 follower → 100 Ω → key line with 100 µF to GND.
-With a realistic op-amp model (tb03):
+Document circuit (revision 1): TL074 follower → 100 Ω → key line with 100 µF to GND. With a
+realistic op-amp model (tb03):
 
-- A full swing into 100 µF through 100 Ω needs 125 mA. The TL074 limits at
-  about 26 mA, so it sits in short-circuit current limit for about 45 ms on
-  every key press and release. Twenty-five keys would draw about 0.65 A
-  spikes from the ±12 V rails.
-- The key line slews linearly at about 0.26 V/ms. The tone only starts when
-  the key line passes about 3 V: **17 ms after the key press**, with full
-  level at 33 ms. That latency is very noticeable on a keyboard.
-- The 100 µF electrolytic sits at −2 V (reverse biased) whenever the key is
-  released.
+- A full swing into 100 µF through 100 Ω needs 125 mA. The TL074 limits at about 26 mA, so it
+  sits in short-circuit current limit for about 45 ms on every key press and release. Twenty-five
+  keys would draw about 0.65 A spikes from the ±12 V rails.
+- The key line slews linearly at about 0.26 V/ms. The tone only starts when the key line passes
+  about 3 V: **17 ms after the key press**, with full level at 33 ms.
+- The 100 µF electrolytic sits at −2 V (reverse biased) whenever the key is released.
 
-Revised circuit: the RC is at the buffer input, and the buffer drives the key
-line directly.
+Revised circuit: the RC is at the buffer input, and the buffer drives the key line directly.
 
 ```
 +12 V --contact--3.3k--+--------(+)TL074---- key line
@@ -91,38 +116,46 @@ line directly.
        GND ---1u film--+
 ```
 
-- Released: −2.0 V (unchanged). Pressed: +9.7 V.
+- Released: −2.0 V. Pressed: +9.7 V.
 - Attack τ = (3.3k ∥ 16.7k) · 1 µF = 2.8 ms. Release τ = 16.7k · 1 µF = 16.7 ms.
-- Simulated (tb03, with 2 ms of contact bounce): the tone starts 2.1 ms after
-  the press, full level at 4.7 ms; it fades from 4.7 to 14.5 ms after the
-  release. Buffer output current is at most 3.1 mA (static sink of 6 released
-  crosspoints). Bounce is filtered. The capacitor is non-polar.
-- Attack and release can be tuned independently: the contact resistor sets
-  the attack, and the 100k/20k divider (scaled together) sets the release.
+- Simulated (tb03, with 2 ms of contact bounce): the tone starts 2.1 ms after the press, full
+  level at 4.7 ms; it fades from 4.7 to 14.5 ms after the release. Buffer output current is at
+  most 3.1 mA. Bounce is filtered. The capacitor is non-polar.
 
 ### R3 – Divider output resistance must be modelled
 
-Not a circuit change. The LTspice `DFLOP` `Rout` parameter has no effect, so
-an explicit 300 Ω is used. With it, a divider output sinking 5 crosspoints
-sits at 0.27 V low (spec: < 1 V). The chopper margin holds.
+Not a circuit change. The LTspice `DFLOP` `Rout` parameter has no effect, so an explicit 300 Ω
+is used. With it, a divider output sinking 5 crosspoints sits at 0.26 V low (spec: < 1 V).
 
 ### R4 – Master summer feedback 10 kΩ → 4.7 kΩ
 
-The summers are biased at V_REF = 2.45 V, and the card outputs only move in one direction,
-so the summer output only rises: there are just 8.0 V of headroom (10.45 V saturation).
-With the document's 10 kΩ / 10 kΩ, about 40 full-drawbar crosspoints that are high at the same
-moment clip the summer, and ten fingers with all six drawbars (60) already exceed that
-(sys02b: 10.45 V). 4.7 kΩ allows about 85. A single crosspoint at full drawbar then gives
-94 mV p-p at the output jack. Only the all-25-keys, all-drawbars cluster still clips, which is
-not a musical case. The demos were simulated with 10 kΩ (12 crosspoints at most, far from
-clipping) and are rescaled exactly by 4.7/10 when they are rendered.
+The summers are biased at V_REF = 2.45 V, and the card outputs only move in one direction, so
+the summer output only rises: there are just 8.0 V of headroom (10.45 V saturation). With
+10 kΩ / 10 kΩ, about 40 full-drawbar crosspoints that are high at the same moment clip the
+summer, and ten fingers with all six drawbars (60) already exceed that. 4.7 kΩ allows about 85.
+A single crosspoint at full drawbar then gives 94 mV p-p at the output jack. Only the
+all-25-keys, all-drawbars cluster still clips, which is not a musical case.
+
+### R5 – The whole organ one octave lower
+
+Keys C3–C5, tones C2–E7, octave cards 2–7, TOS C8–B8. The crosspoint map and the backplane
+staircase keep the same pins; only the card numbers and note names change. The sine filters are
+the previous values moved down one card with R doubled (E96), which halves the cutoff exactly
+and keeps Q.
+
+### R6 – TOS = Raspberry Pi Pico 2 (RP2350)
+
+12 PIO state machines (the RP2040 Pico has only 8) at 150 MHz, one per note, f = 150 MHz / (2 N).
+`pull noblock` makes pitch updates glitch-free, and tune plus linear vibrato are read by the ADC
+and recomputed at about 1 kHz. The 3.3 V outputs go to 12 V through three CD40109B. The
+quantisation error is ≤ 0.08 cent (frequency plan in the design document, Section 5).
 
 ## Figures
 
 ![Key buffer envelope](results/figures/envelope.png)
 ![Sine filters](results/figures/sine_filters.png)
-![Key C4 on the cards](results/figures/key_c4_cards.png)
-![Master outputs, key C4](results/figures/key_c4_master.png)
+![Key C3 on the cards](results/figures/key_c3_cards.png)
+![Master outputs, key C3](results/figures/key_c3_master.png)
 
 ## Block results
 
@@ -130,28 +163,31 @@ See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
 
 | Block | Result |
 | --- | --- |
-| Crosspoint (tb01) | I_T = 134 µA at V_D = 10 V, 54 µA at 6 V (−7.9 dB), 0 at 2 V. Matches the estimate (V_D − 3.65 V)/49 kΩ; the Falstad value of 113 µA came from its diode model. A released crosspoint draws 0.52 mA. |
-| Drawbar (tb04) | Bus 1.93–9.76 V under the full 12.7 mA load. On ±12 V the NE5532 runs out of headroom at the top (wiper 9.99 V): −0.3 dB at full drawbar, harmless. |
+| Crosspoint (tb01) | I_T = 134 µA at V_D = 10 V, 54 µA at 6 V (−7.9 dB), 0 at 2 V. The Falstad value of 113 µA came from its diode model. A released crosspoint draws 0.52 mA. |
+| Chopper (tb02) | one crosspoint = 0.2 V p-p square at the mixer; idle leakage ≤ −89 dB with C_L (R1) |
+| Key buffer (tb03) | see R2 |
+| Drawbar (tb04) | Bus 1.93–9.76 V under the full 12.7 mA load. On ±12 V the NE5532 runs out of headroom at the top: −0.3 dB at full drawbar, harmless. |
 | V_REF (tb04) | 2.449 V, unaffected by load |
-| Sine filters (tb05) | Section 8 values confirmed: ripple 0.8–1.25 dB, 3rd harmonic ≤ −31.2 dBc (card 8: −47.6 dBc). Monte-Carlo with 1 % R and 2 % C: ≤ −30.4 dBc, ripple ≤ 1.3 dB. |
-| Divider chain (tb06) | C9 → C3 exact; 50 % duty |
+| Sine filters (tb05) | ripple 0.8–1.2 dB, 3rd harmonic ≤ −31.2 dBc (card 7: −47.7 dBc). Monte-Carlo with 1 % R and 2 % C: ≤ −30.4 dBc, ripple ≤ 1.3 dB. |
+| Divider chain (tb06) | Pico C8 → C2 exact (0.0002 cent); 50 % duty; 0.26 V low under load |
 | Master summer (tb07) | 0.00 dB per input; output high-pass at 15.8 Hz |
 
 ## System results
 
-See [results/system_results.md](results/system_results.md). All checks run on the complete
-instrument (all 150 crosspoints, 72 dividers, every op-amp):
+See [results/system_results.md](results/system_results.md) (all PASS). All checks run on the
+complete instrument:
 
 | Check | Result |
 | --- | --- |
 | Key → tone mapping (sys01: each of the 25 keys alone, all drawbars) | every key sounds exactly its 6 tones (key + −12/0/+12/+19/+24/+28), on the right card; the generated backplane staircase is correct |
-| Level of every one of the 150 crosspoints | −0.55 … −0.30 dB relative to one crosspoint (spread 0.25 dB) |
-| 3rd harmonic on the card sine outputs, all keyed tones | −31.1 dBc worst case (lowest tone of each card) … −60 dBc |
-| Two crosspoints feeding one tone (C4 + C5) | +5.67 dB (ideal +6.02) |
-| Idle, no key pressed (with R1) | −72 dB per card, −67 dB at the master square output, −74 dB at the master sine output (re. one crosspoint); about half of it is above 20 kHz |
-| All 25 keys + all drawbars | card mixers stay in range (card 6 lowest: 2.45 − 8.8 = −6.3 V); drawbar bus 9.87 V; **master summer saturates → R4** |
-| 35 ms after releasing everything | −70 dB |
-| Drawbar law (8′ stepped 0…1) | 0: −88 dB, 0.1: −66 dB, 0.2: −24.5 dB, 0.5: −7.9 dB, 1.0: −0.3 dB. The first 15 % of pot travel is dead (bus below 3 V) |
+| Level of every one of the 150 crosspoints | −0.37 … −0.21 dB relative to one crosspoint (spread 0.16 dB) |
+| 3rd harmonic on the card sine outputs, all keyed tones | −31.2 dBc worst case (lowest tone of each card) … −58 dBc |
+| Two crosspoints feeding one tone (C3 + C4) | +5.67 dB (ideal +6.02) |
+| Idle, no key pressed (with R1) | −74.8 dB on the noisiest card output; 13 µV rms at the master square output |
+| All 25 keys + all drawbars | card mixers stay in range (card 5 lowest: −5.2 V); drawbar bus 9.87 V; the master summer clips as expected for 150 crosspoints (R4) |
+| C3 + C4 with all drawbars | master summer at 3.45 V, far from saturation |
+| 35 ms after releasing everything | −73 dB |
+| Drawbar law (8′ stepped 0…1) | 0: −94 dB, 0.1: −65 dB, 0.2: −24.5 dB, 0.5: −7.9 dB, 1.0: −0.3 dB. The first 15 % of pot travel is dead (bus below 3 V) |
 
 ## Audio samples
 
@@ -160,35 +196,24 @@ instrument (master square and master sine output, 2.5 V = 0 dBFS, no normalisati
 
 | File | Content |
 | --- | --- |
-| `demo_a_chords_*.wav` | C – F – G7 – C chords, drawbars 16′ 8′ 4′ |
-| `demo_b_melody_*.wav` | arpeggio C5…C6, drawbars 8′ full, 2⅔′ ¾, 1⅗′ 0.6 |
-| `demo_c_registration_*.wav` | C–E–G held while the drawbars are pulled out one by one (8′, 16′, 4′, 2⅔′, 2′, 1⅗′) every 250 ms |
+| `demo_a_chords_*.wav` | C – F – G7 – C chords in the C3 octave, drawbars 16′ 8′ 4′ |
+| `demo_b_melody_*.wav` | arpeggio C4…C5, drawbars 8′ full, 2⅔′ ¾, 1⅗′ 0.6 |
+| `demo_c_registration_*.wav` | C3–E3–G3 held while the drawbars are pulled out one by one (8′, 16′, 4′, 2⅔′, 2′, 1⅗′) every 250 ms |
 
 ## Realtime model (plugdata)
 
 [plugdata/](plugdata) contains a playable Pure Data / plugdata model of the same circuit,
-generated from the verified values: one abstraction per circuit block, diodes as
-`min~`/`max~` clamps, band-limited raw squares. Each test patch replays an LTspice scenario,
-and the result is compared in [results/plugdata_vs_ltspice.md](results/plugdata_vs_ltspice.md):
-the drawbar law matches within 0.1 dB (above 0.2), the summing within 0.1 dB, and the
-full-polyphony card levels within 0.4 V. Details: [plugdata/README.md](plugdata/README.md).
-
+generated from the same spec: one abstraction per circuit block, diodes as `min~`/`max~`
+clamps, band-limited raw squares, and the Pico 2 tune and vibrato. Each test patch replays an
+LTspice scenario, and the result is compared in
+[results/plugdata_vs_ltspice.md](results/plugdata_vs_ltspice.md): the drawbar law matches within
+0.1 dB (above position 0.2), the summing within 0.1 dB, and the full-polyphony card levels
+within 0.4 V. Details: [plugdata/README.md](plugdata/README.md).
 
 ## Open items (not covered by the simulation)
 
-- **TOS chip and frequency range.** The design needs C9–B9 (8.37–15.8 kHz)
-  from the TOS. Classic TOS chips (MK50240 / AY-1-0212 family) produce the
-  top octave around C8–C9 from a 2 MHz clock, so C9–B9 needs about 4 MHz,
-  which may be outside the chip's rated clock. Check the datasheet of the
-  chosen chip. The alternatives are a microcontroller TOS (for example 12
-  timer outputs, or one fast MCU generating all 12 squares), or a TOS at
-  C8–B8 with card 8's divider bypassed (which breaks the identical-card
-  rule). The simulation uses ideal sources.
-- Backplane crosstalk of the 12 V raw squares into V_REF and the card
-  outputs depends on the layout; check it at the PCB stage.
+- Pico 2 firmware, CD40109B level shifters and +5 V supply (the simulation uses ideal sources at
+  the quantised frequencies).
+- Backplane crosstalk of the 12 V raw squares into V_REF and the card outputs depends on the
+  layout; check it at the PCB stage.
 - Op-amp models are typical-value macromodels, not vendor models.
-- Power: with all keys released and all drawbars full, the drawbar buses
-  source 6 × 12.7 mA into the key buffers; size the ±12 V supply for this
-  quiescent load.
-- The design document still shows the original values; revisions R1, R2 and R4 should be
-  carried over into it (and into the schematics) once they are accepted.

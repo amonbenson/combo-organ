@@ -61,6 +61,10 @@ V_SAT = 10.5       # TL074 output swing on +/-12 V
 KEY_ON, KEY_OFF = 9.69, -2.0
 TAU_ATT, TAU_REL = 2.76e-3, 16.7e-3
 FULL_SCALE = 2.5   # V at the master output = 0 dBFS (same as the WAV renders)
+# Percussion (prototype): a decaying voltage A*exp(-t/tau) added to the 4' or 2 2/3' drawbar bus,
+# triggered when the first key goes down after all keys were up (single trigger).
+PERC_A_NORMAL, PERC_A_SOFT = 8.0, 4.5      # V added to the bus at the trigger (bus limited to 9.8 V)
+PERC_TAU_FAST, PERC_TAU_SLOW = 150.0, 500.0  # ms
 
 
 def esc(s: str) -> str:
@@ -97,7 +101,8 @@ class Patch:
                          f"#d8d8d8 #404040 #202020 {init} 1;")
 
     def toggle(self, x, y, label, snd="empty", rcv="empty", init=0):
-        return self._add(f"#X obj {x} {y} tgl 22 1 {snd} {rcv} {esc(label)} 26 11 0 11 #d8d8d8 #404040 #202020 0 1;")
+        lab = esc(label).replace(" ", "\\ ")
+        return self._add(f"#X obj {x} {y} tgl 22 1 {esc(snd)} {esc(rcv)} {lab} 26 11 0 11 #d8d8d8 #404040 #202020 {init} 1;")
 
     def bang(self, x, y, label, snd="empty"):
         return self._add(f"#X obj {x} {y} bng 22 250 50 0 {snd} empty {esc(label)} 26 11 0 11 #d8d8d8 #404040 #202020;")
@@ -359,48 +364,114 @@ def octave_card():
 def engine(rfsum_default):
     """[organ_engine RFSUM] messages in: key <midi> <vel>, drawbar <0..5> <0..8>, tune <factor>.
     Outlets: master square (V), master sine (V), 6-ch card square outputs, 6-ch card sine outputs."""
-    p = Patch(1700, 1000)
+    p = Patch(2300, 1000)
     p.text(20, 10, "organ_engine: the whole instrument. Messages: [key <midi> <velocity>( "
-                   "[drawbar <0..5> <0..8>( (16' 8' 4' 2 2/3' 2' 1 3/5') [tune <factor>(. "
+                   "[drawbar <0..5> <0..8>( (16' 8' 4' 2 2/3' 2' 1 3/5') [tune <factor>( "
+                   "[perc on|harm|soft|fast <0/1>( (harm 0 = 2nd/4', 1 = 3rd/2 2/3'). "
                    "Argument: master summer feedback resistor in ohm (default "
                    f"{rfsum_default:.0f}). Signal outlets in volts at the master output jacks.", 150)
     inl = p.obj(20, 80, "inlet")
-    rt = p.obj(20, 110, "route key drawbar tune", 40)
+    rt = p.obj(20, 110, "route key drawbar tune perc", 40)
     p.c(inl, 0, rt, 0)
     ks = p.obj(20, 140, "s $0-keys")
     p.c(rt, 0, ks, 0)
     # tune -> tos
     tos_ = p.obj(500, 180, "tos~")
     p.c(rt, 2, tos_, 0)
+    # percussion (prototype, see sim/plugdata/README.md)
+    p.text(1600, 60, "percussion: single-trigger envelope A exp(-t/tau) added to the 4' (2nd harmonic) or "
+                    "2 2/3' (3rd harmonic) drawbar bus. Hardware idea: diode-OR of the 25 key lines -> "
+                    "comparator -> envelope capacitor -> summing input of the drawbar buffer.", 70)
+    pr = p.obj(1600, 140, "route on harm soft fast", 30)
+    p.c(rt, 3, pr, 0)
+    ppk = p.obj(1600, 230, "pack 0 1 0 1", 20)
+    for k in range(4):
+        tb = p.obj(1600 + 70 * k, 180, "t b f")
+        p.c(pr, k, tb, 0)
+        p.c(tb, 1, ppk, k)
+        p.c(tb, 0, ppk, 0)
+    pex = p.obj(1600, 260, f"expr $f1*if($f3, {PERC_A_SOFT}, {PERC_A_NORMAL}); if($f4, {PERC_TAU_FAST}, {PERC_TAU_SLOW}); 1-$f2; $f2", 40)
+    p.c(ppk, 0, pex, 0)
+    # single trigger: count held keys (only C3..C5), trigger on 0 -> 1
+    kt = p.obj(1950, 140, "t l l")
+    p.c(rt, 0, kt, 0)
+    ku = p.obj(2030, 170, "unpack f f")
+    p.c(kt, 1, ku, 0)
+    kr = p.obj(2030, 200, f"expr $f1 >= {KEYS[0]} && $f1 <= {KEYS[-1]}")
+    p.c(ku, 0, kr, 0)
+    sp = p.obj(1950, 230, "spigot")
+    p.c(kt, 0, sp, 0)
+    p.c(kr, 0, sp, 1)
+    pl = p.obj(1950, 260, "poly 25 1")
+    p.c(sp, 0, pl, 0)
+    pu = p.obj(1950, 290, "expr if($f1 > 0, 1, -1)")
+    p.c(pl, 2, pu, 0)
+    acc = p.obj(1950, 320, "+")
+    p.c(pu, 0, acc, 0)
+    at = p.obj(1950, 350, "t f f")
+    p.c(acc, 0, at, 0)
+    p.c(at, 1, acc, 1)
+    gt = p.obj(1950, 380, "> 0")
+    p.c(at, 0, gt, 0)
+    ch = p.obj(1950, 410, "change")
+    p.c(gt, 0, ch, 0)
+    sl1 = p.obj(1950, 440, "sel 1")
+    p.c(ch, 0, sl1, 0)
+    trig = p.msg(1950, 470, "0, 1e+09 1e+09")
+    p.c(sl1, 0, trig, 0)
+    lbp = p.obj(2100, 440, "loadbang")
+    big = p.msg(2100, 470, "1e+09")
+    p.c(lbp, 0, big, 0)
+    vl = p.obj(1950, 500, "vline~")
+    p.c(trig, 0, vl, 0)
+    p.c(big, 0, vl, 0)
+    penv = p.obj(1950, 530, "expr~ $f2*exp(-$v1/$f3)", 25)
+    p.c(vl, 0, penv, 0)
+    p.c(pex, 0, penv, 1)
+    p.c(pex, 1, penv, 2)
+    p2 = p.obj(1950, 560, "*~ 0")
+    p3 = p.obj(2030, 560, "*~ 0")
+    p.c(penv, 0, p2, 0); p.c(penv, 0, p3, 0)
+    p.c(pex, 2, p2, 1); p.c(pex, 3, p3, 1)
+    p.text(2120, 560, "-> 4' bus / 2 2/3' bus")
     # drawbars
     dbr = p.obj(240, 140, "route 0 1 2 3 4 5", 40)
     p.c(rt, 1, dbr, 0)
-    p.text(240, 170, "drawbar: pot 2.4k/10k/2.4k from 12 V, NE5532 follower (limit 9.8 V) -> crosspoint current I_D (mA), "
-                     "soft diode knee fitted to LTspice tb01: I_D = s ln(1+exp((V_D-V0)/s))/R ; 2 ms smoothing (no zipper noise)", 80)
+    p.text(240, 170, "drawbar: pot 2.4k/10k/2.4k from 12 V, NE5532 follower (limit 9.8 V), 2 ms smoothing; "
+                     "+ percussion on 4' / 2 2/3'; crosspoint current I_D (mA) with the soft diode knee "
+                     "fitted to LTspice tb01: I_D = s ln(1+exp((V_D-V0)/s))/R", 80)
     lb = p.obj(860, 80, "loadbang")
     dbv = []
     for k in range(6):
-        x = 240 + 75 * k
+        x = 240 + 95 * k
         init = p.msg(x, 210, "0")
-        e = p.obj(x, 240, f"expr {KNEE_S}*log(1+exp((min(12*(2.4+10*$f1/8)/14.8, 9.8)-{KNEE_V0})/{KNEE_S}))/{KNEE_R}", 9)
+        e = p.obj(x, 240, "expr min(12*(2.4+10*$f1/8)/14.8, 9.8)", 9)
         p.c(dbr, k, e, 0)
         p.c(lb, 0, init, 0)
         p.c(init, 0, e, 0)
-        m = p.msg(x, 300, "$1 2")
+        m = p.msg(x, 280, "$1 2")
         p.c(e, 0, m, 0)
-        ln = p.obj(x, 330, "line~")
+        ln = p.obj(x, 300, "line~")
         p.c(m, 0, ln, 0)
-        dbv.append(ln)
+        src = ln
+        if k in (2, 3):
+            ad = p.obj(x, 320, "+~")
+            p.c(ln, 0, ad, 0)
+            p.c(p2 if k == 2 else p3, 0, ad, 1)
+            src = ad
+        kn = p.obj(x, 345, f"expr~ {KNEE_S}*log(1+exp((min($v1, 9.8)-{KNEE_V0})/{KNEE_S}))/{KNEE_R}", 11)
+        p.c(src, 0, kn, 0)
+        dbv.append(kn)
     # key card
-    kc_in = p.obj(20, 400, "snake~ in 25", width=200)
-    p.text(20, 370, f"key card: 25 key buffers ({midi_name(KEYS[0])}..{midi_name(KEYS[-1])})")
+    kc_in = p.obj(20, 450, "snake~ in 25", width=200)
+    p.text(20, 375, f"key card: 25 key buffers ({midi_name(KEYS[0])}..{midi_name(KEYS[-1])})")
     for j, m in enumerate(KEYS):
         x = 20 + 62 * (j % 25)
-        kl = p.obj(x, 340 if j % 2 == 0 else 315, f"keyline~ {m} $0")
+        kl = p.obj(x, 415 if j % 2 == 0 else 395, f"keyline~ {m} $0")
         p.c(kl, 0, kc_in, j)
     # backplane staircase
-    p.text(20, 440, "backplane key staircase: card n, key-window pin p <- key 12n + p - 16", 80)
-    kc_out = p.obj(20, 470, "snake~ out 25", width=200)
+    p.text(20, 480, "backplane key staircase: card n, key-window pin p <- key 12n + p - 16", 80)
+    kc_out = p.obj(20, 505, "snake~ out 25", width=200)
     p.c(kc_in, 0, kc_out, 0)
     cards = {}
     for ci, n in enumerate(CARDS):
@@ -458,7 +529,7 @@ def engine(rfsum_default):
 
 
 def main_patch():
-    p = Patch(1100, 720, 12)
+    p = Patch(1300, 720, 12)
     p.text(20, 10, f"DIY Divider Organ - realtime model. Play {midi_name(KEYS[0])}..{midi_name(KEYS[-1])} with a MIDI keyboard or the on-screen "
                    "keyboard. Drawbars 0..8. Generated by sim/tools/gen_plugdata.py from the circuit values "
                    "that were verified in LTspice (see sim/README.md).", 120)
@@ -522,6 +593,15 @@ def main_patch():
     p.c(ex, 0, tm, 0)
     st = p.obj(700, 670, "s $0-in")
     p.c(tm, 0, st, 0)
+    # percussion (prototype)
+    p.text(900, 215, "percussion (single trigger, like a Hammond)", 20)
+    for k, (lab, key, init) in enumerate([("perc on", "on", 1), ("3rd (2 2/3') / 2nd (4')", "harm", 1),
+                                         ("soft", "soft", 0), ("fast", "fast", 1)]):
+        tg = p.toggle(900, 270 + 40 * k, lab, init=init)
+        m = p.msg(1100, 270 + 40 * k, f"perc {key} $1")
+        p.c(tg, 0, m, 0)
+        sp = p.obj(1220, 270 + 40 * k, "s $0-in")
+        p.c(m, 0, sp, 0)
     # output section
     p.text(400, 380, "output: square / sine mix, volume. 2.5 V at the jack = 0 dBFS", 60)
     sel = p.vslider(400, 420, 0, 1, 9900, "sine<->sq", "empty", h=100)
