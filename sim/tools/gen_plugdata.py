@@ -90,7 +90,9 @@ class Patch:
         return self._add(f"#X floatatom {x} {y} {w} {lo} {hi} 0 {label} {rcv} {snd} 0;")
 
     def vslider(self, x, y, lo, hi, init, label, snd, rcv="empty", h=128):
-        return self._add(f"#X obj {x} {y} vsl 22 {h} {lo} {hi} 0 1 {snd} {rcv} {esc(label)} 0 -12 0 11 "
+        # IEM GUI labels must not contain raw spaces (they would split the argument list)
+        lab = esc(label).replace(" ", "\\ ")
+        return self._add(f"#X obj {x} {y} vsl 22 {h} {lo} {hi} 0 1 {esc(snd)} {esc(rcv)} {lab} 0 -12 0 11 "
                          f"#d8d8d8 #404040 #202020 {init} 1;")
 
     def toggle(self, x, y, label, snd="empty", rcv="empty", init=0):
@@ -479,11 +481,13 @@ def main_patch():
     s2 = p.obj(400, 200, "s $0-in")
     p.c(km2, 0, s2, 0)
     # drawbars: slider -> [drawbar k v( -> engine (sliders output their saved value at load)
-    p.text(20, 230, "drawbars (0 = off ... 8 = full)")
+    p.text(20, 215, "drawbars: pull down to add (top 0 ... bottom 8)")
     inits = [8, 8, 8, 0, 0, 0]
     for k, (fn, _) in enumerate(FOOT):
         x = 20 + 60 * k
-        sl = p.vslider(x, 260, 0, 8, int(round(inits[k] / 8 * 12700)), fn, "empty")
+        # inverted like a real drawbar: top = 0 (pushed in), bottom = 8 (pulled out).
+        # The saved position counts from the bottom, so value v sits at (8 - v)/8 of the travel.
+        sl = p.vslider(x, 260, 8, 0, int(round((8 - inits[k]) / 8 * 12700)), fn, "empty", rcv=f"$0-dbset{k}")
         m = p.msg(x, 400, f"drawbar {k} $1")
         p.c(sl, 0, m, 0)
         s = p.obj(x, 430, "s $0-in")

@@ -106,6 +106,24 @@ Not a circuit change. The LTspice `DFLOP` `Rout` parameter has no effect, so
 an explicit 300 Ω is used. With it, a divider output sinking 5 crosspoints
 sits at 0.27 V low (spec: < 1 V). The chopper margin holds.
 
+### R4 – Master summer feedback 10 kΩ → 4.7 kΩ
+
+The summers are biased at V_REF = 2.45 V, and the card outputs only move in one direction,
+so the summer output only rises: there are just 8.0 V of headroom (10.45 V saturation).
+With the document's 10 kΩ / 10 kΩ, about 40 full-drawbar crosspoints that are high at the same
+moment clip the summer, and ten fingers with all six drawbars (60) already exceed that
+(sys02b: 10.45 V). 4.7 kΩ allows about 85. A single crosspoint at full drawbar then gives
+94 mV p-p at the output jack. Only the all-25-keys, all-drawbars cluster still clips, which is
+not a musical case. The demos were simulated with 10 kΩ (12 crosspoints at most, far from
+clipping) and are rescaled exactly by 4.7/10 when they are rendered.
+
+## Figures
+
+![Key buffer envelope](results/figures/envelope.png)
+![Sine filters](results/figures/sine_filters.png)
+![Key C4 on the cards](results/figures/key_c4_cards.png)
+![Master outputs, key C4](results/figures/key_c4_master.png)
+
 ## Block results
 
 See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
@@ -121,7 +139,40 @@ See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
 
 ## System results
 
-SYSTEM_RESULTS_PLACEHOLDER
+See [results/system_results.md](results/system_results.md). All checks run on the complete
+instrument (all 150 crosspoints, 72 dividers, every op-amp):
+
+| Check | Result |
+| --- | --- |
+| Key → tone mapping (sys01: each of the 25 keys alone, all drawbars) | every key sounds exactly its 6 tones (key + −12/0/+12/+19/+24/+28), on the right card; the generated backplane staircase is correct |
+| Level of every one of the 150 crosspoints | −0.55 … −0.30 dB relative to one crosspoint (spread 0.25 dB) |
+| 3rd harmonic on the card sine outputs, all keyed tones | −31.1 dBc worst case (lowest tone of each card) … −60 dBc |
+| Two crosspoints feeding one tone (C4 + C5) | +5.67 dB (ideal +6.02) |
+| Idle, no key pressed (with R1) | −72 dB per card, −67 dB at the master square output, −74 dB at the master sine output (re. one crosspoint); about half of it is above 20 kHz |
+| All 25 keys + all drawbars | card mixers stay in range (card 6 lowest: 2.45 − 8.8 = −6.3 V); drawbar bus 9.87 V; **master summer saturates → R4** |
+| 35 ms after releasing everything | −70 dB |
+| Drawbar law (8′ stepped 0…1) | 0: −88 dB, 0.1: −66 dB, 0.2: −24.5 dB, 0.5: −7.9 dB, 1.0: −0.3 dB. The first 15 % of pot travel is dead (bus below 3 V) |
+
+## Audio samples
+
+[results/audio](results/audio) holds 48 kHz WAVs rendered from the LTspice runs of the full
+instrument (master square and master sine output, 2.5 V = 0 dBFS, no normalisation):
+
+| File | Content |
+| --- | --- |
+| `demo_a_chords_*.wav` | C – F – G7 – C chords, drawbars 16′ 8′ 4′ |
+| `demo_b_melody_*.wav` | arpeggio C5…C6, drawbars 8′ full, 2⅔′ ¾, 1⅗′ 0.6 |
+| `demo_c_registration_*.wav` | C–E–G held while the drawbars are pulled out one by one (8′, 16′, 4′, 2⅔′, 2′, 1⅗′) every 250 ms |
+
+## Realtime model (plugdata)
+
+[plugdata/](plugdata) contains a playable Pure Data / plugdata model of the same circuit,
+generated from the verified values: one abstraction per circuit block, diodes as
+`min~`/`max~` clamps, band-limited raw squares. Each test patch replays an LTspice scenario,
+and the result is compared in [results/plugdata_vs_ltspice.md](results/plugdata_vs_ltspice.md):
+the drawbar law matches within 0.1 dB (above 0.2), the summing within 0.1 dB, and the
+full-polyphony card levels within 0.4 V. Details: [plugdata/README.md](plugdata/README.md).
+
 
 ## Open items (not covered by the simulation)
 
@@ -139,3 +190,5 @@ SYSTEM_RESULTS_PLACEHOLDER
 - Power: with all keys released and all drawbars full, the drawbar buses
   source 6 × 12.7 mA into the key buffers; size the ±12 V supply for this
   quiescent load.
+- The design document still shows the original values; revisions R1, R2 and R4 should be
+  carried over into it (and into the schematics) once they are accepted.
