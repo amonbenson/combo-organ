@@ -94,6 +94,23 @@ def pico_plan(a4: float = A4, f_sys: float = F_SYS):
     return out
 
 
+# ------------------------------------------------------------- revision 3
+# "any key down" detector -> Pico 2 input; the Pico generates the percussion envelope
+# (PWM DAC) and delays the vibrato.
+ANYKEY_TH = 3.0          # V on the key line (comparator threshold = where a tone starts)
+PERC_FOOT = "223"        # percussion on the 2 2/3' bus (3rd harmonic), hard-wired
+PERC_A = 7.8             # V added to the bus at the trigger (PERC_DAC full scale, LTspice tb08)
+PERC_TAU = 0.150         # s, fast decay, hard-wired
+VIB_DELAY = 0.300        # s after the first key press before the vibrato starts
+VIB_FADE = 0.200         # s fade-in of the vibrato depth
+# overdrive stage (one per master output): clipped-path gain (1k + 100k DRIVE^2)/4.7k,
+# 2 x 1N4148 / 1 x 1N4148 asymmetric, cabinet low-pass 4.86 kHz, clean gain 1
+OD_RG, OD_RF0, OD_RPOT = 4.7e3, 1e3, 100e3
+OD_NVT, OD_IS = 1.752 * 0.025852, 2.52e-9    # 1N4148 model: n * V_T, I_s
+OD_FC = 1 / (2 * math.pi * (2.2e3 * 10.5e3 / 12.7e3) * 18e-9)
+OD_K = 10.5 / 12.7
+OD_P = 3                 # smoothness of the resistor/diode transition (fitted to tb09)
+
 # ------------------------------------------------------------- circuit values
 RFSUM = 4.7e3            # master summer feedback (R4)
 CL_TONE = 220e-12        # tone-node capacitor (R1)

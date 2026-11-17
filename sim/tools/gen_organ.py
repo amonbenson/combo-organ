@@ -22,9 +22,10 @@ ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "sim" / "ltspice" / "lib"
 SYS = ROOT / "sim" / "ltspice" / "system"
 
+from organ_spec import PERC_FOOT  # noqa: E402
 from organ_spec import (NOTE, FOOTAGES, FOOT_LABEL, KEYS, CARDS, TOP_CARD, TOS_OCT, DOC_TABLE,  # noqa: F401
                         XP_PER_CARD, SINE, F_SYS, eng, midi_name, midi_freq, key_on_pin, tone_midi,
-                        pico_plan, RFSUM, CL_TONE, KEY_LO, KEY_HI)
+                        pico_plan, RFSUM, CL_TONE, KEY_LO, KEY_HI, PERC_TAU)
 
 RFSUM_DEFAULT = eng(RFSUM)    # master summer feedback (doc: 10k; revision R4, see sim/README.md)
 CL_TONE_STR = eng(CL_TONE)    # tone-node capacitor (revision R1)
@@ -120,10 +121,16 @@ def gen_octave_card(n, xps, fast=False):
 def gen_key_card():
     g = " ".join(f"G{k}" for k in KEYS)
     k = " ".join(f"K{k}" for k in KEYS)
-    L = ["* ---- Key card: 25 key buffers with envelope RC",
-         f".subckt KEY_CARD {g} {k} VP VN"]
+    L = ["* ---- Key card: 25 key buffers with envelope RC, any-key-down detector",
+         "* PIN: detector output to the Pico 2 input (0 / 3.16 V); V33: the Pico's 3.3 V",
+         f".subckt KEY_CARD {g} {k} PIN V33 VP VN"]
     for m in KEYS:
         L.append(f"XKB{m} G{m} K{m} VP VN KEY_BUFFER   ; {midi_name(m)}")
+    L.append("* any-key-down detector: diode-OR of all key lines, comparator (threshold 3 V)")
+    for m in KEYS:
+        L.append(f"DA{m} K{m} ANY 1N4148")
+    L.append("RANY ANY VN 100k")
+    L.append("XDET ANY PIN V33 VP VN ANYKEY_COMP")
     L.append(".ends KEY_CARD\n")
     return "\n".join(L)
 
@@ -150,16 +157,26 @@ def gen_master_card():
     sq = " ".join(f"SQ{n}" for n in CARDS)
     sn = " ".join(f"SN{n}" for n in CARDS)
     vs = " ".join(f"VS{f}" for f, _ in FOOTAGES)
-    L = ["* ---- Master card: TOS, 6 drawbar buffers, V_REF, square/sine summers",
+    L = ["* ---- Master card: TOS, 6 drawbar buffers, V_REF, square/sine summers,",
+         "* percussion DAC + summing buffer on the 2 2/3' drawbar, overdrive stages.",
          "* Drawbars are driven by set-point voltages VS<f> (pot wiper voltage,",
          "* 1.93 V = off ... 9.99 V = full), see DRAWBAR / DRAWBAR_CV.",
-         f".subckt MASTER_CARD {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN {vs} VP VN params: RFSUM={RFSUM_DEFAULT}"]
+         "* PWM: the Pico 2 percussion PWM output (modelled as its average, see the system netlist).",
+         "* OUTSQ/OUTSIN: summer outputs (line level); OUTSQD/OUTSIND: after the overdrive stage.",
+         f".subckt MASTER_CARD {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN OUTSQD OUTSIND {vs} PWM VP VN "
+         f"params: RFSUM={RFSUM_DEFAULT} DRIVE=0"]
     L.append(f"XTOS {tos} TOS")
     for f, _ in FOOTAGES:
-        L.append(f"XDB{f} VS{f} DB{f} VP VN DRAWBAR_CV")
+        if f == PERC_FOOT:
+            L.append(f"XDB{f} VS{f} VPERC DB{f} VP VN DRAWBAR_SUM   ; percussion added here")
+        else:
+            L.append(f"XDB{f} VS{f} DB{f} VP VN DRAWBAR_CV")
+    L.append("XDAC PWM VPERC VP VN PERC_DAC")
     L.append("XVR VREF VP VN VREF_GEN")
     L.append(f"XSSQ {sq} VREF OUTSQ VP VN SUMMER6 RF={{RFSUM}}")
     L.append(f"XSSN {sn} VREF OUTSIN VP VN SUMMER6 RF={{RFSUM}}")
+    L.append("XODQ OUTSQ OUTSQD VP VN OVERDRIVE DRIVE={DRIVE}")
+    L.append("XODN OUTSIN OUTSIND VP VN OVERDRIVE DRIVE={DRIVE}")
     L.append(".ends MASTER_CARD\n")
     return "\n".join(L)
 
@@ -193,6 +210,33 @@ def pwl_steps(points, edge=10e-6):
         out.append((t, prev))
         out.append((t + edge, v))
     return " ".join(f"{t:.6g} {v:.6g}" for t, v in out)
+
+
+def percussion_triggers(sc, delay=2.5e-3):
+    """Single trigger: times where the number of held keys goes from 0 to 1 (+ detector and
+    firmware delay). Release is detected when the key line falls below the comparator
+    threshold, about 13 ms after the contact opens (tb08)."""
+    ev = []
+    for k, a, b in sc["notes"]:
+        ev += [(a, +1), (b + 13e-3, -1)]
+    ev.sort()
+    n, out = 0, []
+    for t, d in ev:
+        if d > 0 and n == 0:
+            out.append(t + delay)
+        n += d
+    return out
+
+
+def pwm_expr(trig):
+    """Average Pico PWM output (0..3.3 V): 3.3 V * exp(-(t - T_i)/tau) after each trigger T_i."""
+    if not trig:
+        return "0"
+    # nested if, built from the end: before T1 -> 0; between T_i and T_{i+1} -> envelope i
+    expr = f"3.3*exp(-(time-{trig[-1]:.6f})/{PERC_TAU})"
+    for i in range(len(trig) - 2, -1, -1):
+        expr = f"if(time<{trig[i+1]:.6f}, 3.3*exp(-(time-{trig[i]:.6f})/{PERC_TAU}), {expr})"
+    return f"if(time<{trig[0]:.6f}, 0, {expr})"
 
 
 def gen_system(sc: dict) -> str:
@@ -231,11 +275,17 @@ def gen_system(sc: dict) -> str:
     vs = " ".join(f"VS{f}" for f, _ in FOOTAGES)
     sq = " ".join(f"SQ{n}" for n in CARDS)
     sn = " ".join(f"SN{n}" for n in CARDS)
+    L.append("* ---- Pico 2: 3.3 V rail and percussion PWM (firmware behaviour)")
+    L.append("V33 V33 0 3.3")
+    trig = percussion_triggers(sc) if sc.get("percussion") else []
+    L.append(f"* percussion triggers (first key after all keys up + 2.0 ms detector + 0.5 ms firmware): "
+             + (", ".join(f"{t*1e3:.1f} ms" for t in trig) if trig else "none (percussion off)"))
+    L.append(f"BPWM PWM 0 V={pwm_expr(trig)}")
     L.append("* ---- slot 1: master card")
-    L.append(f"XMASTER {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN {vs} VP VN MASTER_CARD"
-             + (f" RFSUM={sc['rfsum']}" if "rfsum" in sc else ""))
+    L.append(f"XMASTER {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN OUTSQD OUTSIND {vs} PWM VP VN MASTER_CARD"
+             + (f" RFSUM={sc['rfsum']}" if "rfsum" in sc else "") + f" DRIVE={sc.get('drive', 0)}")
     L.append("* ---- slot 2: key card")
-    L.append(f"XKEYCARD {' '.join(f'G{m}' for m in KEYS)} {' '.join(f'K{m}' for m in KEYS)} VP VN KEY_CARD")
+    L.append(f"XKEYCARD {' '.join(f'G{m}' for m in KEYS)} {' '.join(f'K{m}' for m in KEYS)} PIN V33 VP VN KEY_CARD")
     L.append(f"* ---- slots 3..8: octave cards {TOP_CARD}..{CARDS.start} (key staircase + divider chain)")
     for n in sorted(CARDS, reverse=True):
         kw = []
@@ -248,7 +298,8 @@ def gen_system(sc: dict) -> str:
     L.append("* ---- analysis")
     L.append(".options plotwinsize=0")
     L.append(f".tran 0 {tstop} 0 {sc.get('maxstep', '5u')}")
-    saves = ["V(OUTSQ)", "V(OUTSIN)", "V(VREF)"] + [f"V(SQ{n})" for n in CARDS] + [f"V(SN{n})" for n in CARDS]
+    saves = ["V(OUTSQ)", "V(OUTSIN)", "V(OUTSQD)", "V(OUTSIND)", "V(VREF)", "V(PIN)"] + \
+        [f"V(SQ{n})" for n in CARDS] + [f"V(SN{n})" for n in CARDS]
     saves += [f"V({x})" for x in sc.get("extra_saves", [])]
     if sc.get("save_tone_nodes"):
         used = sorted({(x["card"], x["i"]) for x in crosspoints()})

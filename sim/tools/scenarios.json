@@ -760,5 +760,74 @@
    ]
   ],
   "fast_dividers": true
+ },
+ {
+  "name": "demo_d_percussion",
+  "tstop": "2.25",
+  "description": "Audio demo: percussion (3rd harmonic, fast) with drawbars 16' 8'; C4 E4 G4 staccato, legato C5-B4-A4 (one trigger), chord C3 G3 C4; overdrive outputs at DRIVE 0.6",
+  "notes": [
+   [
+    60,
+    0.05,
+    0.25
+   ],
+   [
+    64,
+    0.35,
+    0.55
+   ],
+   [
+    67,
+    0.65,
+    0.85
+   ],
+   [
+    72,
+    0.95,
+    1.2
+   ],
+   [
+    71,
+    1.18,
+    1.4
+   ],
+   [
+    69,
+    1.38,
+    1.6
+   ],
+   [
+    48,
+    1.75,
+    2.15
+   ],
+   [
+    55,
+    1.75,
+    2.15
+   ],
+   [
+    60,
+    1.75,
+    2.15
+   ]
+  ],
+  "drawbars": [
+   [
+    0,
+    {
+     "16": 1,
+     "8": 1
+    }
+   ]
+  ],
+  "percussion": true,
+  "drive": 0.6,
+  "extra_saves": [
+   "XMASTER:VPERC",
+   "DB223",
+   "PWM"
+  ],
+  "fast_dividers": true
  }
 ]

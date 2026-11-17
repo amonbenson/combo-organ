@@ -1,6 +1,6 @@
 # DIY Divider Organ – Design and Build Document
 
-Nov 17, 2026 · @Amon Benson · Revision 2 (see Section 12)
+Nov 17, 2026 · @Amon Benson · Revision 3 (see Section 12)
 
 ## 1. Overview
 
@@ -13,7 +13,8 @@ The instrument is a 25-key divider organ with six drawbars. It uses DC keying th
 | Tone generation | Raspberry Pi Pico 2 as TOS (C8–B8) and divider chain down to C2 |
 | Tones used | 65 (C2–E7) |
 | Crosspoints | 150 (25 keys × 6 footages) |
-| Outputs | square output, sine output |
+| Outputs | square output, sine output, each also through an overdrive stage (DRIVE fader) |
+| Effects | Hammond-style percussion (3rd harmonic, single trigger, on/off switch); delayed vibrato (switch); overdrive (fader) |
 | Supply | ±12 V, GND; +5 V for the Pico 2 is derived on the master card |
 | Diodes | 1N4148 throughout |
 | Construction | 6 octave cards, 1 key card, 1 master card on a backplane with DIN 41612 connectors (96 pins) |
@@ -59,7 +60,11 @@ Each concept has exactly one term in this document. Pitches use scientific pitch
 | sine filter | – | 4th-order Chebyshev low-pass on each octave card. |
 | square output / sine output | – | Output of an octave card, or of the master card when written “master square output” / “master sine output”. |
 | octave card | – | Plug-in card that produces all tones of one octave n (n = 2 … 7). |
-| key card | – | Plug-in card with the 25 key buffers and envelope RCs. |
+| key card | – | Plug-in card with the 25 key buffers, envelope RCs and the any-key detector. |
+| any-key detector | ANYKEY | Diode-OR of all key lines and a comparator on the key card. High while at least one key line is above 3 V. Input of the Pico 2. |
+| percussion | – | Decaying voltage added to the 2⅔′ drawbar bus when the first key goes down after all keys were up (single trigger). |
+| vibrato delay | – | The vibrato starts only 300 ms after the first key goes down. |
+| overdrive stage | – | Diode-clipping op-amp stage with cabinet low-pass after each master output. Its DRIVE fader goes from clean to maximum distortion. |
 | master card | – | Plug-in card with TOS, drawbar buffers, V\_REF buffer and the output stages. |
 | backplane | – | Board that connects all cards. |
 | slot | – | One connector position on the backplane. |
@@ -82,7 +87,8 @@ Signal path:
 4. Each crosspoint passes a tone current I\_T ≈ (V\_D − 3.4 V) / (R\_A + R\_B) while its key is pressed, and nothing while it is released.
 5. All crosspoints of one tone feed the same tone node. The chopper of that tone sends the summed current to the mixer input while the raw square is high, and into the divider output while it is low.
 6. Each octave card has one mixer. Its output is the card square output; the sine filter turns it into the card sine output.
-7. The master card sums the six card outputs into the master square output and the master sine output.
+7. The master card sums the six card outputs into the master square output and the master sine output, and passes each through an overdrive stage.
+8. The any-key detector tells the Pico 2 when the first key goes down. The Pico then fires the percussion envelope onto the 2⅔′ drawbar bus and starts the vibrato after a delay.
 
 &#91;embedded content: signal flow · key card, master card, octave card\]
 
@@ -172,7 +178,14 @@ Frequency plan at A4 = 440 Hz (tune centred, no vibrato):
 | A♯8 | 7458.620 | 10055 | 7458.976 | +0.083 |
 | B8 | 7902.133 | 9491 | 7902.223 | +0.020 |
 
-The firmware is not part of this document yet. Its only interfaces are the 12 outputs, the ADC inputs for tune and vibrato, and the power supply.
+Further firmware functions (revision 3):
+
+- **Any-key input:** one GPIO reads the any-key detector (0 / 3.16 V).
+- **Percussion:** on the rising edge of the any-key input, if the PERC switch is on, a PWM output (12 bit, 36.6 kHz) jumps to full duty. It then decays as exp(−t/150 ms) and is refreshed every millisecond. The percussion DAC turns this PWM into the percussion voltage (Section 5, "Percussion"). Single trigger: as long as any key is held, no new edge occurs.
+- **Delayed vibrato:** with the VIB DELAY switch on, the vibrato depth stays at 0 for 300 ms after the rising edge of the any-key input, then fades in over 200 ms. When all keys are up it returns to 0. With the switch off, the vibrato is always active.
+- **Switches:** PERC (on/off) and VIB DELAY (on/off) are two GPIOs with pull-ups.
+
+Pico 2 interfaces: 12 note outputs; ADC inputs for tune, vibrato depth and rate; the any-key input; one PWM output; two switch inputs; power. The firmware itself is not part of this document yet (`firmware/pico-tos/`).
 
 ### Key buffer and envelope RC (key card, 25×)
 
@@ -212,6 +225,29 @@ The firmware is not part of this document yet. Its only interfaces are the 12 ou
 - Square summer and sine summer: inverting summers with the non-inverting input at V\_REF, a 10 kΩ input resistor per octave card (trim here to balance the octaves) and **4.7 kΩ feedback**.
 - The summer output only rises above V\_REF. The 8 V of headroom therefore allows about 85 full-drawbar crosspoints to be high at the same time: ten fingers with all six drawbars (60) stay clean. With 10 kΩ feedback the limit would be about 40. Only the all-keys, all-drawbars cluster (150) clips.
 - Each master output: 1 µF in series and 10 kΩ to GND (high-pass at 16 Hz). This removes V\_REF and the slow DC step. One crosspoint at full drawbar gives 94 mV p-p at the output.
+- The overdrive stage follows each master output.
+
+### Any-key detector (key card)
+
+- One 1N4148 from every key line (anode at the key line) to the node ANY, and 100 kΩ from ANY to −12 V. ANY follows the highest key line minus one diode drop: −2.6 V with all keys released.
+- Comparator: a spare TL074 section on the key card. The threshold is 3.0 V (30 kΩ / 10 kΩ from +12 V, 10 nF), which is where a tone starts to sound. Hysteresis is about 0.6 V (10 kΩ input, 330 kΩ feedback).
+- Pico interface: 1N4148 in series (blocks the negative swing), then a 47 kΩ / 22 kΩ divider, giving 0 / 3.16 V. A clamp diode to 3.3 V is a safety net only and does not conduct. The ANYKEY line runs over the backplane to the master card.
+- Simulated: high 2.0 ms after the first key is pressed, low 13.4 ms after the last key is released (when the tone has faded). A legato key keeps it high.
+
+### Percussion (master card)
+
+- Percussion is fixed to the 3rd harmonic (2⅔′), normal level, fast decay; the only control is the PERC on/off switch.
+- Percussion DAC: the Pico PWM output → 10 kΩ / 33 nF → 10 kΩ / 33 nF (2-pole low-pass, about 480 Hz) → TL074 non-inverting gain 1 + 15 kΩ / 10.5 kΩ = 2.43. This gives the percussion voltage, 0 … 7.8 V.
+- 2⅔′ drawbar: after the usual NE5532 wiper follower, a second NE5532 section sums the follower output and the percussion voltage (2 × 10 kΩ into the non-inverting input, gain 2 with 10 kΩ / 10 kΩ): V\_bus = V\_wiper + V\_perc. The NE5532 limits the bus at about 9.8 V.
+- Because the bus is limited, the percussion is full only when the 2⅔′ drawbar is pushed in (the classic Hammond registration, e.g. 16′ 8′ with percussion).
+- Simulated (2⅔′ drawbar in, 2⅔′ tone of the first key): −1 dB at 25 ms, −6.6 dB at 100 ms, −16.5 dB at 200 ms, below −35 dB after 300 ms. Attack 2 ms. PWM ripple on the bus 0.8 mV (36.6 kHz).
+
+### Overdrive stage (master card, 2×)
+
+- After each master output (square and sine): a TL074 non-inverting stage. Its input is the master output. Its inverting input goes to GND through 4.7 kΩ + 1 µF (34 Hz).
+- Feedback: 1 kΩ + DRIVE potentiometer (100 kΩ, audio taper; a dual-gang pot serves both stages) with 220 pF, in parallel with asymmetric diode clipping: 2 × 1N4148 in series one way, 1 × 1N4148 the other way (even harmonics, like a tube preamp). The output is the input plus the clipped feedback voltage.
+- Cabinet: 2.2 kΩ, 10.5 kΩ to GND, 18 nF to GND (low-pass 4.9 kHz, divider 1/1.21). Then a TL074 follower. The divider makes the clean gain at DRIVE = 0 exactly 1, so turning the fader up does not first add volume without distortion.
+- Simulated (1 kHz sine): DRIVE 0 is clean (H2 −87 dBc at 1 V peak). DRIVE 0.5 at a single-note level (0.1 V) gives +13 dB and 9 % THD. DRIVE 1 gives about 15–20 % THD, mostly 3rd and 2nd harmonics.
 
 Schematic of one complete signal path (one key, one drawbar, one crosspoint, one chopper, mixer):
 
@@ -333,8 +369,8 @@ The backplane has eight slots in a fixed order with DIN 41612 connectors (3 rows
 
 | Slot | Card | Connections |
 | --- | --- | --- |
-| 1 | master card | TOS (Pico 2 and level shifters: 12 raw squares C8–B8 to slot 3), 6 drawbar buses, V\_REF bus, 6 card square outputs and 6 card sine outputs in, master outputs to the jacks, power input |
-| 2 | key card | 25 key lines out to the key staircase; ribbon cable to the keyboard |
+| 1 | master card | TOS (Pico 2 and level shifters: 12 raw squares C8–B8 to slot 3), ANYKEY in, percussion DAC, 6 drawbar buses, V\_REF bus, 6 card square outputs and 6 card sine outputs in, overdrive stages, master outputs to the jacks, PERC / VIB DELAY switches and DRIVE fader, power input |
+| 2 | key card | 25 key lines out to the key staircase; ANYKEY to the master card; ribbon cable to the keyboard |
 | 3 | octave card 7 | raw squares in from the TOS |
 | 4 – 8 | octave cards 6, 5, 4, 3, 2 | raw squares in from the slot to the left |
 
@@ -420,7 +456,7 @@ SYSTEM_RESULTS_TABLE
 
 ### Open items (not simulated)
 
-- [ ] Pico 2 firmware, CD40109B level shifters and the +5 V supply (the simulation assumes ideal 0/12 V squares at the quantized frequencies)
+- [ ] Pico 2 firmware, CD40109B level shifters and the +5 V supply (the simulation assumes ideal 0/12 V squares at the quantized frequencies, and models the percussion PWM and the vibrato delay as firmware behaviour)
 - [ ] Op-amp behaviour beyond the macromodels (vendor models, temperature)
 - [ ] Crosstalk of the 12 V raw squares on the backplane into V\_REF and the card outputs (depends on the layout)
 
@@ -498,3 +534,6 @@ Other footages: multiply the frequencies by 8 / footage. The resonance frequenci
 | 2 – R4 | Master summer feedback 10 kΩ → 4.7 kΩ | 10 kΩ clips with ten fingers at full registration |
 | 2 – R5 | Whole organ one octave lower: keys C3–C5, tones C2–E7, octave cards 2–7, TOS C8–B8; sine filters moved down one card with R doubled | Musical decision |
 | 2 – R6 | TOS = Raspberry Pi Pico 2 (12 PIO state machines, 150 MHz, tune and vibrato), CD40109B level shifters | Design choice; replaces the unspecified TOS chip |
+| 3 – R7 | Any-key detector (diode-OR + comparator) to the Pico 2; percussion (3rd harmonic, normal, fast, on/off) as Pico PWM → DAC → summing input of the 2⅔′ drawbar buffer | Feature request; no extra crosspoints needed |
+| 3 – R8 | Delayed vibrato (300 ms after the first key, 200 ms fade-in, switch) in the Pico 2 firmware | Feature request; uses the same detector |
+| 3 – R9 | Overdrive stage with cabinet low-pass after each master output, DRIVE fader | Feature request (B3 preamp/cabinet character) |

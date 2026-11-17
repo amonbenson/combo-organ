@@ -5,7 +5,7 @@ Simulation of the complete instrument at component level: every one of the 150 c
 V_REF and the master summers is in the netlist. The design document
 ([../docs](../docs)) is the specification. Where the simulation showed that a part of it would
 not work as intended with real component behaviour, the circuit was revised. Those revisions
-(R1–R6) are listed below and are carried over into the design document (revision 2).
+(R1–R9) are listed below and are carried over into the design document (revision 3).
 
 Current pitch layout: keys C3–C5, tones C2–E7 on octave cards 2–7, TOS = Raspberry Pi Pico 2
 producing C8–B8. Everything pitch-related comes from [tools/organ_spec.py](tools/organ_spec.py).
@@ -150,6 +150,40 @@ and keeps Q.
 and recomputed at about 1 kHz. The 3.3 V outputs go to 12 V through three CD40109B. The
 quantisation error is ≤ 0.08 cent (frequency plan in the design document, Section 5).
 
+### R7 – Any-key detector and percussion
+
+A diode-OR of the 25 key lines and a spare TL074 section as comparator (threshold 3 V) tell the
+Pico 2 when the first key goes down. On that edge the Pico starts a PWM envelope
+(exp(−t/150 ms)). An RC filter and a ×2.43 stage turn it into 0–7.8 V, which a summing stage
+adds to the 2⅔′ drawbar bus. That is the Hammond percussion: 3rd harmonic, normal level, fast
+decay, single trigger, with an on/off switch. No extra crosspoints are needed.
+
+tb08 found and fixed three problems:
+
+- The first detector interface (clamp diodes) put 3.8 V on the Pico pin, above the RP2350
+  absolute maximum. Now a series diode and a 47k/22k divider give 0 / 3.16 V.
+- A 100 kΩ summing network was loaded by the op-amp input (bus 1.70 V instead of 1.95 V). Now
+  the wiper follower drives a separate gain-2 summer with 10 kΩ.
+- The PWM filter needed 33 nF instead of 10 nF. The real 36.6 kHz ripple on the bus is now
+  0.8 mV. The first ripple measurement was a testbench artefact: a 5 µs step aliases the 27 µs
+  PWM period.
+
+### R8 – Delayed vibrato
+
+The same detector input lets the Pico 2 hold the vibrato depth at 0 for 300 ms after the first
+key, then fade it in over 200 ms. It resets when all keys are up; a switch turns the delay off.
+This is pure firmware (no extra hardware). It is modelled in plugdata (`pico_fw.pd`) and checked
+there; the LTspice TOS has fixed frequencies.
+
+### R9 – Overdrive (preamp/cabinet) stage
+
+After each master output: a TL074 non-inverting stage. Its feedback is 1 kΩ + DRIVE potentiometer
+(100 kΩ, audio taper) in parallel with asymmetric diode clipping (2 diodes / 1 diode, for even
+harmonics), followed by a 4.9 kHz cabinet low-pass with a divider that makes the clean gain exactly
+1. tb09: DRIVE 0 is clean (H2 −87 dBc at 1 V); DRIVE 0.5 on a single note gives +13 dB and 9 %
+THD; DRIVE 1 gives 15–20 % THD. The plugdata model uses the same physics (resistor/diode smooth
+minimum with the 1N4148 model's n and I_s) and matches tb09 within 0.4 dB.
+
 ## Figures
 
 ![Key buffer envelope](results/figures/envelope.png)
@@ -171,6 +205,9 @@ See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
 | Sine filters (tb05) | ripple 0.8–1.2 dB, 3rd harmonic ≤ −31.2 dBc (card 7: −47.7 dBc). Monte-Carlo with 1 % R and 2 % C: ≤ −30.4 dBc, ripple ≤ 1.3 dB. |
 | Divider chain (tb06) | Pico C8 → C2 exact (0.0002 cent); 50 % duty; 0.26 V low under load |
 | Master summer (tb07) | 0.00 dB per input; output high-pass at 15.8 Hz |
+| Any-key detector (tb08) | Pico input 0 / 3.18 V; high 2.0 ms after the first key, low 13.4 ms after the last release; legato holds it high |
+| Percussion (tb08) | DAC 7.8 V full scale, attack 2 ms, ripple 0.8 mV; 2⅔′ tone −1 / −6.6 / −16.5 dB at 25 / 100 / 200 ms, gone after 300 ms |
+| Overdrive (tb09) | see R9 |
 
 ## System results
 
@@ -199,6 +236,8 @@ instrument (master square and master sine output, 2.5 V = 0 dBFS, no normalisati
 | `demo_a_chords_*.wav` | C – F – G7 – C chords in the C3 octave, drawbars 16′ 8′ 4′ |
 | `demo_b_melody_*.wav` | arpeggio C4…C5, drawbars 8′ full, 2⅔′ ¾, 1⅗′ 0.6 |
 | `demo_c_registration_*.wav` | C3–E3–G3 held while the drawbars are pulled out one by one (8′, 16′, 4′, 2⅔′, 2′, 1⅗′) every 250 ms |
+| `demo_d_percussion_*.wav` | percussion with drawbars 16′ 8′: C4 E4 G4 staccato (each retriggers), legato C5–B4–A4 (one trigger), chord; `_drive0.6` files from the overdrive outputs of the same run |
+| `<demo>_sine_drive0.5/1.0.wav` | demos A–C (sine output) played through the simulated overdrive stage (LTspice wavefile source, `make_overdrive_audio.py`) |
 
 ## Realtime model (plugdata)
 
@@ -208,12 +247,14 @@ clamps, band-limited raw squares, and the Pico 2 tune and vibrato. Each test pat
 LTspice scenario, and the result is compared in
 [results/plugdata_vs_ltspice.md](results/plugdata_vs_ltspice.md): the drawbar law matches within
 0.1 dB (above position 0.2), the summing within 0.1 dB, and the full-polyphony card levels
-within 0.4 V. Details: [plugdata/README.md](plugdata/README.md).
+within 0.4 V; the overdrive matches tb09 within 0.4 dB; the vibrato delay and the percussion
+single trigger behave as specified. Details: [plugdata/README.md](plugdata/README.md).
 
 ## Open items (not covered by the simulation)
 
 - Pico 2 firmware, CD40109B level shifters and +5 V supply (the simulation uses ideal sources at
-  the quantised frequencies).
+  the quantised frequencies; the percussion PWM and the vibrato delay are modelled as firmware
+  behaviour).
 - Backplane crosstalk of the 12 V raw squares into V_REF and the card outputs depends on the
   layout; check it at the PCB stage.
 - Op-amp models are typical-value macromodels, not vendor models.

@@ -7,8 +7,9 @@ Open [organ.pd](organ.pd) in plugdata (tested with plugdata 0.9.3). DSP starts a
   out at the bottom = 8. The default is 8 8 8 0 0 0.
 - **TOS controls** of the Pico 2: tune ±50 cent, and linear vibrato depth (%) and rate (Hz),
   recomputed every 1 ms like the firmware.
-- **Percussion** (prototype, Hammond-like): `perc on`, `3rd (2 2/3') / 2nd (4')`, `soft`,
-  `fast` toggles. See below.
+- **Switches**: `percussion` (3rd harmonic, normal, fast; single trigger) and `vibrato delay`
+  (vibrato starts 300 ms after the first key, 200 ms fade-in).
+- **Drive**: overdrive fader, from clean (0) to maximum (1), on both outputs.
 - **Output**: crossfade between the master sine and master square outputs, plus volume. 2.5 V
   at the output jack = 0 dBFS (the same scale as the LTspice WAV renders in
   [../results/audio](../results/audio)).
@@ -20,7 +21,10 @@ there, not in the patches.
 
 | File | Circuit block | How it is modelled |
 | --- | --- | --- |
-| `organ_engine.pd` | whole instrument | message input `key <midi> <vel>`, `drawbar <0..5> <0..8>`, `tune <factor>`; outputs in volts |
+| `organ_engine.pd` | whole instrument | message input `key <midi> <vel>`, `drawbar <0..5> <0..8>`, `tune <cent>`, `vib depth/rate/delay <v>`, `perc on <0/1>`, `drive <0..1>`; outputs in volts (after the overdrive, plus the pre-overdrive outputs for the tests) |
+| `pico_fw.pd` | Pico 2 firmware | tune and linear vibrato factor every 1 ms with the vibrato gate (delay + fade-in), percussion envelope on the any-key rising edge |
+| any-key detector (in `organ_engine.pd`) | diode-OR + comparator | counts the held keys; "any key down" = count > 0 |
+| `od_stage~.pd` | overdrive stage | out = 0.827 · lowpass(x + v) with a 4.86 kHz cabinet low-pass; v = smooth minimum of R\_f·i and the diode voltage n·V\_T·ln(1 + i/I\_s) (2 diodes positive, 1 negative), i = x/4.7 kΩ, R\_f = 1 kΩ + 100 kΩ·DRIVE² — the same law as the LTspice stage, fitted to tb09 (within 0.4 dB) |
 | `tos~.pd` | Pico 2 TOS + divider chain | 12 `phasor~` at the octave-2 frequencies (Pico C8–B8, quantised to its 150 MHz clock, divided by 64). Octave n = `wrap~(2^(n-2) · phase)`, which is exactly what n−2 cascaded toggle flip-flops produce (phase-locked octaves, coincident rising edges). Inlet: tune/vibrato factor |
 | `blsquare~.pd` | raw squares | band-limited 0/1 square from the phase (PolyBLEP built from arithmetic only, so it runs on 12-channel signals and does not alias) |
 | `keyline~.pd` | key buffer (revised) | `rpole~` one-pole toward +9.69 V (τ 2.76 ms, contact closed) or −2.0 V (τ 16.7 ms, open) |
@@ -36,25 +40,13 @@ there, not in the patches.
 Not modelled: the −75 dB idle leakage through the diode capacitances (see R1 in
 [../README.md](../README.md)) and the 2 ms key-contact bounce.
 
-### Percussion (prototype, not in the LTspice model yet)
+### Percussion, delayed vibrato, overdrive
 
-The idea is meant to be cheap to build in this DC-keyed design. A single decaying voltage
-A·exp(−t/τ) is added to the **4′ (2nd harmonic) or 2⅔′ (3rd harmonic) drawbar bus**, so every
-crosspoint of that footage already "has" percussion and no extra crosspoints are needed.
-
-- **Single trigger**, like a Hammond: the envelope fires only when the first key goes down after
-  all keys were up. Legato notes get no new percussion. All notes of a chord share it.
-- Normal: A = 8 V, soft: A = 4.5 V. Fast: τ = 150 ms, slow: τ = 500 ms (constants
-  `PERC_*` in [../tools/gen_plugdata.py](../tools/gen_plugdata.py)).
-- The bus is limited to 9.8 V, so percussion only has headroom when the drawbar of that footage
-  is pushed in (the classic Hammond way: 16′ 8′ with 2⅔′ or 4′ percussion).
-- Possible hardware: diode-OR of the 25 key lines → comparator ("any key down") → one-shot that
-  charges a capacitor, which then discharges through R (τ switch) → a summing input of the 4′ and
-  2⅔′ drawbar buffers (harmonic switch, soft/normal by a resistor).
-
-Checked in plugdata: C3 alone sends its 2⅔′ tone G4 to full crosspoint level, then it decays
-over about 250 ms (fast). A legato E3 adds no burst, and pressing C3 again after releasing
-everything retriggers.
+All three are part of the circuit (design document revision 3) and are verified against
+LTspice: percussion in tb08 and the full-instrument run `demo_d_percussion`, the overdrive in
+tb09. The plugdata versions are checked by `test_features.pd` (vibrato silent for 290 ms after
+the first key, then ±2.62 Hz at 1 % depth; percussion first key −2 dB, legato key no new attack,
+retrigger after release) and `test_overdrive.pd` (all 15 tb09 cases).
 
 ### Multichannel rule
 
@@ -73,4 +65,6 @@ closes it after the recording. Then run [../tools/compare_plugdata.py](../tools/
 Results: [../results/plugdata_vs_ltspice.md](../results/plugdata_vs_ltspice.md).
 
 The test patches must sit next to the abstractions: `[declare -path]` did not resolve them in
-plugdata 0.9.3.
+plugdata 0.9.3. Abstraction names must not collide with classes of the libraries plugdata
+preloads: an abstraction called `overdrive~` was silently replaced by a library object (hence
+`od_stage~` and `pico_fw`).

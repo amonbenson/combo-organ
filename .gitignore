@@ -21,3 +21,4 @@ sim/plugdata/test/*.wav
 *.state
 sim/ltspice/**/*.seg*.cir
 sim/ltspice/run_sims.log
+sim/ltspice/tb/render/

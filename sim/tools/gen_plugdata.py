@@ -45,6 +45,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).parent))
 from organ_spec import KEYS, CARDS, TOS_OCT, SINE, RFSUM, pico_plan, midi_name  # noqa: E402
+from organ_spec import (PERC_A, PERC_TAU, VIB_DELAY, VIB_FADE, OD_RG, OD_RF0, OD_RPOT,  # noqa: E402
+                        OD_NVT, OD_IS, OD_FC, OD_K, OD_P)
 
 FOOT = [("16'", -12), ("8'", 0), ("4'", 12), ("2 2/3'", 19), ("2'", 24), ("1 3/5'", 28)]
 LO = min(CARDS)                 # lowest octave card: the tos~ phases are generated at this octave
@@ -61,10 +63,6 @@ V_SAT = 10.5       # TL074 output swing on +/-12 V
 KEY_ON, KEY_OFF = 9.69, -2.0
 TAU_ATT, TAU_REL = 2.76e-3, 16.7e-3
 FULL_SCALE = 2.5   # V at the master output = 0 dBFS (same as the WAV renders)
-# Percussion (prototype): a decaying voltage A*exp(-t/tau) added to the 4' or 2 2/3' drawbar bus,
-# triggered when the first key goes down after all keys were up (single trigger).
-PERC_A_NORMAL, PERC_A_SOFT = 8.0, 4.5      # V added to the bus at the trigger (bus limited to 9.8 V)
-PERC_TAU_FAST, PERC_TAU_SLOW = 150.0, 500.0  # ms
 
 
 def esc(s: str) -> str:
@@ -280,6 +278,131 @@ def sk_lowpass():
     p.save("sk_lowpass~.pd")
 
 
+def pico():
+    """[pico_fw] model of the Pico 2 firmware (besides the 12 note generators, which tos~ models).
+    Left inlet: [tune <cent>( [vib depth <%>( [vib rate <Hz>( [vib delay <0/1>( [perc on <0/1>(
+    Right inlet: any-key-down state 0/1 (from the detector).
+    Outlet 1: TOS frequency factor (control, every 1 ms). Outlet 2~: percussion voltage (V)."""
+    p = Patch(1000, 640)
+    p.text(20, 10, "pico_fw: Pico 2 firmware model. Every 1 ms: factor = 2^(tune/1200) * (1 + depth/100 * g * "
+                   f"sin(2 pi rate t)), g = vibrato gate: 0 until {VIB_DELAY*1e3:.0f} ms after the first key press "
+                   f"(any-key detector), then a {VIB_FADE*1e3:.0f} ms fade-in, back to 0 when all keys are up; "
+                   "g = 1 with [vib delay 0(. Percussion: on the any-key rising edge the PWM DAC output "
+                   f"jumps to {PERC_A} V and decays with tau = {PERC_TAU*1e3:.0f} ms (3rd harmonic, normal, fast: "
+                   "hard-wired); [perc on 0/1( switches it.", 120)
+    inl = p.obj(20, 110, "inlet")
+    iak = p.obj(600, 110, "inlet")
+    rt = p.obj(20, 140, "route tune vib perc", 30)
+    p.c(inl, 0, rt, 0)
+    rv = p.obj(160, 170, "route depth rate delay", 30)
+    p.c(rt, 1, rv, 0)
+    rp = p.obj(400, 170, "route on")
+    p.c(rt, 2, rp, 0)
+    lb = p.obj(20, 200, "loadbang")
+    # vibrato gate g (0..1): delay after the first key, fade-in, reset when all keys are up
+    akt = p.obj(600, 200, "t f f")
+    p.c(iak, 0, akt, 0)
+    sel = p.obj(600, 230, "sel 1 0")
+    p.c(akt, 0, sel, 0)
+    dl = p.obj(600, 260, f"delay {VIB_DELAY*1e3:.0f}")
+    p.c(sel, 0, dl, 0)
+    stp = p.msg(680, 260, "stop")
+    p.c(sel, 1, stp, 0)
+    p.c(stp, 0, dl, 0)
+    up = p.msg(600, 290, f"1 {VIB_FADE*1e3:.0f}")
+    p.c(dl, 0, up, 0)
+    dn = p.msg(680, 290, "0")
+    p.c(sel, 1, dn, 0)
+    gl = p.obj(600, 320, "line 0 1")
+    p.c(up, 0, gl, 0)
+    p.c(dn, 0, gl, 0)
+    # parameters for the 1 ms computation (cold inlets of the expr):
+    # $f2 tune, $f3 depth, $f4 gate g, $f5 vibrato-delay switch (g is used only when it is on)
+    ex = p.obj(20, 470, "expr pow(2, $f2/1200) * (1 + $f3/100 * if($f5, $f4, 1) * sin(6.28318531*$f1))", 40)
+    p.c(rt, 0, ex, 1)
+    p.c(rv, 0, ex, 2)
+    p.c(gl, 0, ex, 3)
+    p.c(rv, 2, ex, 4)
+    g0 = p.msg(700, 350, "0")            # gate closed until the first key (+ delay)
+    p.c(lb, 0, g0, 0)
+    p.c(g0, 0, gl, 0)
+    d0 = p.msg(780, 350, "1")            # vibrato delay on by default
+    p.c(lb, 0, d0, 0)
+    p.c(d0, 0, ex, 4)
+    # 1 ms tick, vibrato phase
+    met = p.obj(20, 320, "metro 1")
+    p.c(lb, 0, met, 0)
+    ph = p.obj(20, 350, "f")
+    p.c(met, 0, ph, 0)
+    tph = p.obj(20, 380, "t f f")
+    p.c(ph, 0, tph, 0)
+    inc = p.obj(100, 380, "+")
+    p.c(tph, 1, inc, 0)
+    rate0 = p.msg(180, 290, "6.5")
+    p.c(lb, 0, rate0, 0)
+    rs = p.obj(180, 350, "/ 1000")
+    p.c(rate0, 0, rs, 0)
+    p.c(rv, 1, rs, 0)
+    p.c(rs, 0, inc, 1)
+    wr = p.obj(100, 410, "wrap")
+    p.c(inc, 0, wr, 0)
+    p.c(wr, 0, ph, 1)
+    p.c(tph, 0, ex, 0)
+    o1 = p.obj(20, 520, "outlet")
+    p.c(ex, 0, o1, 0)
+    # percussion envelope: on the rising edge of any-key (single trigger)
+    trig = p.obj(760, 230, "sel 1")
+    p.c(akt, 1, trig, 0)
+    tm = p.msg(760, 260, "0, 1e+09 1e+09")
+    p.c(trig, 0, tm, 0)
+    big = p.msg(860, 260, "1e+09")
+    p.c(lb, 0, big, 0)
+    vl = p.obj(760, 290, "vline~")
+    p.c(tm, 0, vl, 0)
+    p.c(big, 0, vl, 0)
+    pon = p.msg(400, 230, "0")          # off unless switched on (the main patch switch does)
+    p.c(lb, 0, pon, 0)
+    pa = p.obj(400, 300, f"* {PERC_A}")
+    p.c(pon, 0, pa, 0)
+    p.c(rp, 0, pa, 0)
+    pe = p.obj(760, 330, f"expr~ $f2*exp(-$v1/{PERC_TAU*1e3:g})", 25)
+    p.c(vl, 0, pe, 0)
+    p.c(pa, 0, pe, 1)
+    o2 = p.obj(760, 520, "outlet~")
+    p.c(pe, 0, o2, 0)
+    p.save("pico_fw.pd")
+
+
+def overdrive():
+    """[od_stage~] preamp/cabinet overdrive of one master output. Inlet~: signal (V),
+    inlet: DRIVE 0..1. Same law as the LTspice OVERDRIVE stage (fitted to tb09)."""
+    p = Patch(900, 420)
+    p.text(20, 10, "od_stage~ (overdrive): non-inverting op-amp stage with asymmetric diode clipping in the feedback. "
+                   "out = K * LP(x + v): v = voltage across the feedback = smooth minimum of the resistor voltage "
+                   "Rf*i and the diode voltage nVt*ln(1+i/Is) (2 diodes positive, 1 negative), i = x/Rg, "
+                   "Rf = 1k + 100k*DRIVE^2; cabinet low-pass 4.86 kHz, K = 0.827 (clean gain 1).", 110)
+    i = p.obj(20, 110, "inlet~")
+    d = p.obj(400, 110, "inlet")
+    rf = p.obj(400, 140, f"expr {OD_RF0:g} + {OD_RPOT:g}*$f1*$f1")
+    p.c(d, 0, rf, 0)
+    lb = p.obj(560, 110, "loadbang")
+    z = p.msg(560, 140, "0")
+    p.c(lb, 0, z, 0)
+    p.c(z, 0, rf, 0)
+    u = f"($f2*abs($v1)/{OD_RG:g})"
+    vd = f"(if($v1 > 0, {2*OD_NVT:.6f}, {OD_NVT:.6f})*log(1+abs($v1)/{OD_RG:g}/{OD_IS:g}))"
+    ex = p.obj(20, 200, f"expr~ $v1 + if($v1 > 0, 1, -1) * {u} * {vd} / pow(pow({u}, {OD_P}) + pow({vd}, {OD_P}) + 1e-30, {1/OD_P:.6f})", 60)
+    p.c(i, 0, ex, 0)
+    p.c(rf, 0, ex, 1)
+    lp = p.obj(20, 300, f"lop~ {OD_FC:.0f}")
+    p.c(ex, 0, lp, 0)
+    k = p.obj(20, 330, f"*~ {OD_K:.5f}")
+    p.c(lp, 0, k, 0)
+    o = p.obj(20, 370, "outlet~")
+    p.c(k, 0, o, 0)
+    p.save("od_stage~.pd")
+
+
 def octave_card():
     """[octave_card~ n R1 C11 C21 R2 C12 C22]"""
     p = Patch(1500, 900)
@@ -362,37 +485,32 @@ def octave_card():
 
 
 def engine(rfsum_default):
-    """[organ_engine RFSUM] messages in: key <midi> <vel>, drawbar <0..5> <0..8>, tune <factor>.
-    Outlets: master square (V), master sine (V), 6-ch card square outputs, 6-ch card sine outputs."""
+    """[organ_engine RFSUM] messages in: key <midi> <vel>, drawbar <0..5> <0..8>, tune <cent>,
+    vib depth|rate|delay <v>, perc on <0/1>, drive <0..1>.
+    Outlets: master square, master sine (after the overdrive, V), 6-ch card square outputs,
+    6-ch card sine outputs, master square, master sine before the overdrive (V)."""
     p = Patch(2300, 1000)
     p.text(20, 10, "organ_engine: the whole instrument. Messages: [key <midi> <velocity>( "
-                   "[drawbar <0..5> <0..8>( (16' 8' 4' 2 2/3' 2' 1 3/5') [tune <factor>( "
-                   "[perc on|harm|soft|fast <0/1>( (harm 0 = 2nd/4', 1 = 3rd/2 2/3'). "
+                   "[drawbar <0..5> <0..8>( (16' 8' 4' 2 2/3' 2' 1 3/5') [tune <cent>( "
+                   "[vib depth <%>( [vib rate <Hz>( [vib delay <0/1>( [perc on <0/1>( [drive <0..1>(. "
                    "Argument: master summer feedback resistor in ohm (default "
                    f"{rfsum_default:.0f}). Signal outlets in volts at the master output jacks.", 150)
     inl = p.obj(20, 80, "inlet")
-    rt = p.obj(20, 110, "route key drawbar tune perc", 40)
+    rt = p.obj(20, 110, "route key drawbar tune vib perc drive", 40)
     p.c(inl, 0, rt, 0)
     ks = p.obj(20, 140, "s $0-keys")
     p.c(rt, 0, ks, 0)
-    # tune -> tos
+    # Pico 2 firmware model -> tos~ (tune/vibrato) and percussion voltage
+    pico_ = p.obj(1600, 170, "pico_fw", 20)
+    for k, word in ((2, "tune"), (3, "vib"), (4, "perc")):
+        pf = p.obj(1600 + 120 * (k - 2), 140, f"list prepend {word}")
+        p.c(rt, k, pf, 0)
+        tr = p.obj(1600 + 120 * (k - 2), 155, "list trim")
+        p.c(pf, 0, tr, 0)
+        p.c(tr, 0, pico_, 0)
     tos_ = p.obj(500, 180, "tos~")
-    p.c(rt, 2, tos_, 0)
-    # percussion (prototype, see sim/plugdata/README.md)
-    p.text(1600, 60, "percussion: single-trigger envelope A exp(-t/tau) added to the 4' (2nd harmonic) or "
-                    "2 2/3' (3rd harmonic) drawbar bus. Hardware idea: diode-OR of the 25 key lines -> "
-                    "comparator -> envelope capacitor -> summing input of the drawbar buffer.", 70)
-    pr = p.obj(1600, 140, "route on harm soft fast", 30)
-    p.c(rt, 3, pr, 0)
-    ppk = p.obj(1600, 230, "pack 0 1 0 1", 20)
-    for k in range(4):
-        tb = p.obj(1600 + 70 * k, 180, "t b f")
-        p.c(pr, k, tb, 0)
-        p.c(tb, 1, ppk, k)
-        p.c(tb, 0, ppk, 0)
-    pex = p.obj(1600, 260, f"expr $f1*if($f3, {PERC_A_SOFT}, {PERC_A_NORMAL}); if($f4, {PERC_TAU_FAST}, {PERC_TAU_SLOW}); 1-$f2; $f2", 40)
-    p.c(ppk, 0, pex, 0)
-    # single trigger: count held keys (only C3..C5), trigger on 0 -> 1
+    p.c(pico_, 0, tos_, 0)
+    # any-key-down detector: count held keys (only the 25 keys), state = count > 0
     kt = p.obj(1950, 140, "t l l")
     p.c(rt, 0, kt, 0)
     ku = p.obj(2030, 170, "unpack f f")
@@ -415,30 +533,13 @@ def engine(rfsum_default):
     p.c(at, 0, gt, 0)
     ch = p.obj(1950, 410, "change")
     p.c(gt, 0, ch, 0)
-    sl1 = p.obj(1950, 440, "sel 1")
-    p.c(ch, 0, sl1, 0)
-    trig = p.msg(1950, 470, "0, 1e+09 1e+09")
-    p.c(sl1, 0, trig, 0)
-    lbp = p.obj(2100, 440, "loadbang")
-    big = p.msg(2100, 470, "1e+09")
-    p.c(lbp, 0, big, 0)
-    vl = p.obj(1950, 500, "vline~")
-    p.c(trig, 0, vl, 0)
-    p.c(big, 0, vl, 0)
-    penv = p.obj(1950, 530, "expr~ $f2*exp(-$v1/$f3)", 25)
-    p.c(vl, 0, penv, 0)
-    p.c(pex, 0, penv, 1)
-    p.c(pex, 1, penv, 2)
-    p2 = p.obj(1950, 560, "*~ 0")
-    p3 = p.obj(2030, 560, "*~ 0")
-    p.c(penv, 0, p2, 0); p.c(penv, 0, p3, 0)
-    p.c(pex, 2, p2, 1); p.c(pex, 3, p3, 1)
-    p.text(2120, 560, "-> 4' bus / 2 2/3' bus")
+    p.c(ch, 0, pico_, 1)
+    p.text(2030, 410, "-> pico_fw (any key down)")
     # drawbars
     dbr = p.obj(240, 140, "route 0 1 2 3 4 5", 40)
     p.c(rt, 1, dbr, 0)
     p.text(240, 170, "drawbar: pot 2.4k/10k/2.4k from 12 V, NE5532 follower (limit 9.8 V), 2 ms smoothing; "
-                     "+ percussion on 4' / 2 2/3'; crosspoint current I_D (mA) with the soft diode knee "
+                     "+ percussion voltage on 2 2/3' (summing buffer); crosspoint current I_D (mA), soft diode knee "
                      "fitted to LTspice tb01: I_D = s ln(1+exp((V_D-V0)/s))/R", 80)
     lb = p.obj(860, 80, "loadbang")
     dbv = []
@@ -454,10 +555,10 @@ def engine(rfsum_default):
         ln = p.obj(x, 300, "line~")
         p.c(m, 0, ln, 0)
         src = ln
-        if k in (2, 3):
+        if k == 3:                      # 2 2/3' drawbar: summing buffer with the percussion DAC
             ad = p.obj(x, 320, "+~")
             p.c(ln, 0, ad, 0)
-            p.c(p2 if k == 2 else p3, 0, ad, 1)
+            p.c(pico_, 1, ad, 1)
             src = ad
         kn = p.obj(x, 345, f"expr~ {KNEE_S}*log(1+exp((min($v1, 9.8)-{KNEE_V0})/{KNEE_S}))/{KNEE_R}", 11)
         p.c(src, 0, kn, 0)
@@ -501,7 +602,10 @@ def engine(rfsum_default):
     p.c(rfd, 0, dflt, 0)
     p.c(rfd, 1, g, 0)
     p.c(dflt, 0, g, 0)
-    outs = []
+    outs, pre = [], []
+    drv = p.obj(1000, 700, "clip 0 1")
+    p.c(rt, 5, drv, 0)
+    p.text(1080, 700, "DRIVE 0..1 -> od_stage~ (overdrive) on both outputs")
     for oi, label in enumerate(["square", "sine"]):
         x = 20 + 600 * oi
         sn = p.obj(x, 840, "snake~ in 6", width=40)
@@ -516,8 +620,12 @@ def engine(rfsum_default):
         p.c(mg, 0, cl, 0)
         hp = p.obj(x, 960, "hip~ 15.9")
         p.c(cl, 0, hp, 0)
-        o = p.obj(x, 990, "outlet~")
-        p.c(hp, 0, o, 0)
+        od = p.obj(x + 200, 960, "od_stage~")
+        p.c(hp, 0, od, 0)
+        p.c(drv, 0, od, 1)
+        o = p.obj(x + 200, 990, "outlet~")
+        p.c(od, 0, o, 0)
+        pre.append(hp)
         p.text(x + 120, 960, f"master {label} output (V)")
         outs.append(sn)
     o3 = p.obj(1300, 990, "outlet~")
@@ -525,6 +633,10 @@ def engine(rfsum_default):
     p.c(outs[0], 0, o3, 0)
     p.c(outs[1], 0, o4, 0)
     p.text(1300, 960, "6-ch card outputs (square / sine)", 30)
+    for k in range(2):
+        op = p.obj(1600 + 100 * k, 990, "outlet~")
+        p.c(pre[k], 0, op, 0)
+    p.text(1600, 960, "master square / sine before the overdrive (tests)", 30)
     p.save("organ_engine.pd")
 
 
@@ -565,43 +677,29 @@ def main_patch():
         p.c(sl, 0, m, 0)
         s = p.obj(x, 430, "s $0-in")
         p.c(m, 0, s, 0)
-    # TOS tune and vibrato (Pico 2 ADC inputs): factor = 2^(tune/1200) * (1 + depth * sin(2 pi rate t)),
-    # recomputed every 1 ms like the firmware (linear vibrato)
+    # Pico 2 controls (ADC inputs and switches): messages to the engine
     p.text(700, 215, "TOS (Pico 2): tune +-50 cent, linear vibrato depth (%) and rate (Hz), updated every 1 ms", 40)
-    tune = p.vslider(700, 300, -50, 50, 6350, "tune", "empty")
-    depth = p.vslider(760, 300, 0, 1, 0, "vib %", "empty")
-    rate = p.vslider(820, 300, 3, 9, int(round((6.5 - 3) / 6 * 12700)), "rate", "empty")
-    met = p.obj(700, 450, "metro 1")
-    p.c(lb, 0, met, 0)
-    ph = p.obj(700, 480, "f")
-    p.c(met, 0, ph, 0)
-    tph = p.obj(700, 510, "t f f")
-    p.c(ph, 0, tph, 0)
-    inc = p.obj(780, 510, "+")
-    p.c(tph, 1, inc, 0)
-    rs = p.obj(860, 450, "/ 1000")
-    p.c(rate, 0, rs, 0)
-    p.c(rs, 0, inc, 1)
-    wr = p.obj(780, 540, "wrap")
-    p.c(inc, 0, wr, 0)
-    p.c(wr, 0, ph, 1)
-    ex = p.obj(700, 580, "expr pow(2, $f2/1200) * (1 + $f3/100 * sin(6.28318531*$f1))", 40)
-    p.c(tph, 0, ex, 0)
-    p.c(tune, 0, ex, 1)
-    p.c(depth, 0, ex, 2)
-    tm = p.msg(700, 640, "tune $1")
-    p.c(ex, 0, tm, 0)
-    st = p.obj(700, 670, "s $0-in")
-    p.c(tm, 0, st, 0)
-    # percussion (prototype)
-    p.text(900, 215, "percussion (single trigger, like a Hammond)", 20)
-    for k, (lab, key, init) in enumerate([("perc on", "on", 1), ("3rd (2 2/3') / 2nd (4')", "harm", 1),
-                                         ("soft", "soft", 0), ("fast", "fast", 1)]):
+    for k, (lab, lo, hi, init, msg) in enumerate([("tune", -50, 50, 0, "tune $1"), ("vib %", 0, 1, 0.3, "vib depth $1"),
+                                                  ("rate", 3, 9, 6.5, "vib rate $1")]):
+        x = 700 + 60 * k
+        sl = p.vslider(x, 300, lo, hi, int(round((init - lo) / (hi - lo) * 12700)), lab, "empty")
+        m = p.msg(x, 450, msg)
+        p.c(sl, 0, m, 0)
+        sm = p.obj(x, 480, "s $0-in")
+        p.c(m, 0, sm, 0)
+    p.text(900, 215, "switches (Pico 2 inputs)", 20)
+    for k, (lab, msg, init) in enumerate([("percussion", "perc on $1", 1), ("vibrato delay", "vib delay $1", 1)]):
         tg = p.toggle(900, 270 + 40 * k, lab, init=init)
-        m = p.msg(1100, 270 + 40 * k, f"perc {key} $1")
+        m = p.msg(1100, 270 + 40 * k, msg)
         p.c(tg, 0, m, 0)
         sp = p.obj(1220, 270 + 40 * k, "s $0-in")
         p.c(m, 0, sp, 0)
+    p.text(900, 370, "overdrive (preamp/cabinet)", 20)
+    dsl = p.vslider(900, 420, 0, 1, 0, "drive", "empty", h=100)
+    dm = p.msg(900, 540, "drive $1")
+    p.c(dsl, 0, dm, 0)
+    dsd = p.obj(900, 570, "s $0-in")
+    p.c(dm, 0, dsd, 0)
     # output section
     p.text(400, 380, "output: square / sine mix, volume. 2.5 V at the jack = 0 dBFS", 60)
     sel = p.vslider(400, 420, 0, 1, 9900, "sine<->sq", "empty", h=100)
@@ -682,8 +780,8 @@ def test_patch(sc, preroll=0.2, rfsum=None):
     so = p.obj(400, 400, "snake~ out 6", 30)
     p.c(eng, 2, so, 0)
     w = p.obj(20, 450, "writesf~ 8", 60)
-    p.c(eng, 0, w, 0)
-    p.c(eng, 1, w, 1)
+    p.c(eng, 4, w, 0)          # master square before the overdrive
+    p.c(eng, 5, w, 1)          # master sine before the overdrive
     for k in range(6):
         p.c(so, k, w, 2 + k)
     rr = p.obj(600, 340, "r test-rec")
@@ -693,18 +791,103 @@ def test_patch(sc, preroll=0.2, rfsum=None):
     (OUT / f"test_{name}.pd").write_text(txt, encoding="utf-8")
 
 
+def test_overdrive():
+    """test_overdrive.pd: 1 kHz sine at 0.1/0.3/1.0 V into od_stage~ at DRIVE 0..1 (15 channels),
+    the same cases as LTspice tb09 -> test/overdrive_pd.wav"""
+    p = Patch()
+    p.text(20, 300, "Test: od_stage~ with a 1 kHz sine, A = 0.1/0.3/1.0 V, DRIVE = 0/0.25/0.5/0.75/1 "
+                    "(LTspice tb09 cases), 15 channels -> test/overdrive_pd.wav", 60)
+    lb = p.obj(20, 20, "loadbang")
+    dsp = p.msg(20, 50, "; pd dsp 1")
+    p.c(lb, 0, dsp, 0)
+    op = p.msg(20, 80, "open -bytes 4 test/overdrive_pd.wav, start")
+    p.c(lb, 0, op, 0)
+    dl = p.obj(200, 80, "delay 300")
+    p.c(lb, 0, dl, 0)
+    st = p.msg(200, 110, "stop")
+    p.c(dl, 0, st, 0)
+    w = p.obj(20, 700, "writesf~ 15")
+    p.c(op, 0, w, 0)
+    p.c(st, 0, w, 0)
+    osc = p.obj(300, 20, "osc~ 1000")
+    k = 0
+    for a in (0.1, 0.3, 1.0):
+        for d in (0, 0.25, 0.5, 0.75, 1):
+            x = 60 + 70 * k
+            m = p.obj(x, 150, f"*~ {a}")
+            p.c(osc, 0, m, 0)
+            od = p.obj(x, 200, "od_stage~")
+            p.c(m, 0, od, 0)
+            dm = p.msg(x, 170, f"{d}")
+            p.c(lb, 0, dm, 0)
+            p.c(dm, 0, od, 1)
+            p.c(od, 0, w, k)
+            k += 1
+    (OUT / "test").mkdir(exist_ok=True)
+    (OUT / "test_overdrive.pd").write_text("\n".join(p.lines + p.conns) + "\n", encoding="utf-8")
+
+
+def test_features():
+    """test_features.pd: delayed vibrato and single-trigger percussion through organ_engine.
+    0.0 s: 8' only, vibrato 1 % at 6.5 Hz with delay, percussion off; key C4 0.1-1.1 s and 1.4-2.4 s.
+    2.5 s: vibrato off, percussion on; key C3 2.6-3.4 s, legato E3 2.9-3.4 s, C3 again 3.6-3.9 s.
+    Records: ch1 master sine (before the overdrive), ch2 card-4 square output -> test/features_pd.wav"""
+    p = Patch(900, 500)
+    p.text(20, 10, "Test: delayed vibrato (key C4 held twice) and single-trigger percussion (C3, legato E3, "
+                   "C3 again) through organ_engine -> test/features_pd.wav (ch1 master sine, ch2 card 4 square)", 100)
+    lb = p.obj(20, 90, "loadbang")
+    dsp = p.msg(20, 120, "; pd dsp 1")
+    p.c(lb, 0, dsp, 0)
+    ev = [(0.0, "test-in", f"drawbar {k} {8 if k == 1 else 0}") for k in range(6)]
+    ev += [(0.0, "test-in", "vib depth 1"), (0.0, "test-in", "vib rate 6.5"), (0.0, "test-in", "vib delay 1"),
+           (0.0, "test-in", "perc on 0"), (0.0, "test-rec", "open -bytes 4 test/features_pd.wav"),
+           (0.0, "test-rec", "start"),
+           (0.1, "test-in", "key 60 100"), (1.1, "test-in", "key 60 0"),
+           (1.4, "test-in", "key 60 100"), (2.4, "test-in", "key 60 0"),
+           (2.5, "test-in", "vib depth 0"), (2.5, "test-in", "perc on 1"),
+           (2.6, "test-in", "key 48 100"), (2.9, "test-in", "key 52 100"),
+           (3.4, "test-in", "key 48 0"), (3.4, "test-in", "key 52 0"),
+           (3.6, "test-in", "key 48 100"), (3.9, "test-in", "key 48 0"),
+           (4.0, "test-rec", "stop")]
+    ev = sorted((t + 0.2, r, m) for t, r, m in ev)
+    items, last = ["clear"], 0.0
+    for t, r, m in ev:
+        items.append(f"add {1000 * (t - last):.3f} {r} {m}")
+        last = t
+    items += ["tempo 1", "bang"]
+    q_msg = p.msg(200, 90, ", ".join(items), 80)
+    dl = p.obj(20, 160, "delay 300")
+    p.c(lb, 0, dl, 0)
+    p.c(dl, 0, q_msg, 0)
+    q = p.obj(20, 300, "qlist")
+    p.c(q_msg, 0, q, 0)
+    ri = p.obj(20, 340, "r test-in")
+    eng = p.obj(20, 370, "organ_engine", 30)
+    p.c(ri, 0, eng, 0)
+    so = p.obj(400, 400, "snake~ out 6", 30)
+    p.c(eng, 2, so, 0)
+    w = p.obj(20, 450, "writesf~ 2", 60)
+    p.c(eng, 5, w, 0)
+    p.c(so, 2, w, 1)
+    rr = p.obj(600, 340, "r test-rec")
+    p.c(rr, 0, w, 0)
+    (OUT / f"test_features.pd").write_text("\n".join(p.lines + p.conns) + "\n", encoding="utf-8")
+
+
 def all_tests(rfsum=None):
     import json
     scs = json.loads((ROOT / "sim" / "tools" / "scenarios.json").read_text())
     for sc in scs:
         if not sc["name"].startswith("sys01_each_key"):
             test_patch(sc, rfsum=rfsum)
+    test_overdrive()
+    test_features()
 
 
 if __name__ == "__main__":
     import sys
     rfsum = float(sys.argv[1]) if len(sys.argv) > 1 else RFSUM
-    blsquare(); tos(); keyline(); sk_lowpass(); octave_card(); engine(rfsum); main_patch()
+    blsquare(); tos(); keyline(); sk_lowpass(); pico(); overdrive(); octave_card(); engine(rfsum); main_patch()
     all_tests()
     print("wrote", OUT)
 

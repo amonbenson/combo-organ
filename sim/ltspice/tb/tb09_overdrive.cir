@@ -1,0 +1,15 @@
+* TB09 - Overdrive stage (revision 3): 1 kHz sine at 0.1 / 0.3 / 1.0 V peak
+* (organ output levels: one crosspoint ~0.05 V, full chords ~1 V peak),
+* DRIVE stepped 0, 0.25, 0.5, 0.75, 1. Output after the cabinet low-pass.
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.param A=0.3 DR=0
+VP VP 0 12
+VN VN 0 -12
+VIN IN 0 SINE(0 {A} 1k)
+XOD IN OUT VP VN OVERDRIVE DRIVE={DR}
+.tran 0 60m 0 2u
+.step param DR list 0 0.25 0.5 0.75 1
+.step param A list 0.1 0.3 1.0
+.save V(IN) V(OUT)
+.end

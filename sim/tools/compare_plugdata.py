@@ -132,8 +132,61 @@ def demo(name):
               f"max deviation {sd.max():.1f} dB, median {np.median(sd):.2f} dB", np.median(sd) < 1.5 and sd.max() < 6)
 
 
+def overdrive():
+    """plugdata od_stage~ vs the LTspice OVERDRIVE stage (tb09): 1 kHz sine, 3 levels x 5 DRIVE settings."""
+    from ltraw import RawRead
+    x, sr = read_wav(str(PD / "overdrive_pd.wav"))
+    tp = np.arange(len(x)) / sr
+    r = RawRead(str(ROOT / "sim" / "ltspice" / "tb" / "tb09_overdrive.raw"))
+    t, y = r["time"], r["V(out)"]
+    st = r.steps()
+    H = lambda tt, yy: np.array([2 * abs(np.mean(yy * np.exp(-2j * np.pi * 1e3 * n * tt))) for n in (1, 2, 3)])
+    gd, hd = [], []
+    for k in range(15):
+        w = (tp >= 0.1) & (tp < 0.2)
+        hp = H(tp[w], x[w, k])
+        tu = np.arange(0.04, 0.06, 1 / 400e3)
+        hl = H(tu, np.interp(tu, t[st[k]], y[st[k]]))
+        gd.append(20 * np.log10(hp[0] / hl[0]))
+        for n in (1, 2):
+            rl = 20 * np.log10(hl[n] / hl[0])
+            if rl > -40:                       # audible distortion products only
+                hd.append(abs(20 * np.log10(hp[n] / hp[0]) - rl))
+    check("overdrive", "od_stage~ vs LTspice OVERDRIVE (15 cases): gain / H2, H3 (where > -40 dBc)",
+          f"max gain difference {max(map(abs, gd)):.2f} dB, max harmonic difference {max(hd):.1f} dB",
+          max(map(abs, gd)) < 0.5 and max(hd) < 2.0)
+
+
+def features():
+    """Delayed vibrato and single-trigger percussion (plugdata test_features)."""
+    x, sr = read_wav(str(PD / "features_pd.wav"))
+    t = np.arange(len(x)) / sr
+    y = x[:, 0]
+    zc = np.where((y[1:] > 0) & (y[:-1] <= 0))[0]
+    tz = (zc + (-y[zc] / (y[zc + 1] - y[zc]))) / sr
+    f = 1 / np.diff(tz)
+    tm = tz[1:]
+    dev = lambda a, b: (f[(tm >= a) & (tm < b)].max() - f[(tm >= a) & (tm < b)].min()) / 2
+    quiet = max(dev(0.15, 0.39), dev(1.45, 1.69))       # key at 0.1 / 1.4 s: no vibrato for 300 ms
+    full = min(dev(0.65, 1.05), dev(1.95, 2.35))        # after delay + fade-in: 1 % of 261.6 Hz = 2.6 Hz
+    check("features", "vibrato delay: deviation 0..290 ms after the first key / after delay + fade-in",
+          f"+-{quiet:.2f} Hz / +-{full:.2f} Hz (1 % depth = +-2.6 Hz)", quiet < 0.2 and 2.2 < full < 2.9)
+    c = x[:, 1]
+    ref = 4 / np.pi * 0.5 * 1.5e3 * 134e-6
+    def amp(fr, a):
+        w = (t >= a) & (t < a + 0.05)
+        yy = c[w] - c[w].mean()
+        tt = t[w]
+        win = np.hanning(len(yy))
+        return 20 * np.log10(2 * abs(np.sum(yy * win * np.exp(-2j * np.pi * fr * tt))) / np.sum(win) / ref + 1e-12)
+    g1, g2, b = amp(392.0, 2.6), amp(392.0, 2.8), amp(493.88, 2.95)
+    g3 = amp(392.0, 3.6)
+    check("features", "percussion (C3: G4 on card 4): first key / +200 ms / legato E3 (B4) / C3 again",
+          f"{g1:.1f} / {g2:.1f} / {b:.1f} / {g3:.1f} dB re one crosspoint", g1 > -4 and g2 < g1 - 15 and b < -40 and abs(g3 - g1) < 1)
+
+
 def main():
-    for fn in (sys03, sys02):
+    for fn in (sys03, sys02, overdrive, features):
         try:
             fn()
         except (KeyError, FileNotFoundError) as e:

@@ -38,6 +38,10 @@ The design is described in
   output. A 4th-order 1 dB Chebyshev low-pass with fc = 1.05 × the card's
   highest tone makes the sine output. A square has no 2nd harmonic, so one
   octave per filter group is enough to reach about −31 dB of 3rd harmonic.
+- **Effects.** An any-key detector (diode-OR of the key lines and a comparator) tells the Pico 2
+  when the first key goes down. The Pico then adds a Hammond-style single-trigger percussion
+  (3rd harmonic, fast) to the 2⅔′ drawbar bus, and starts the vibrato only after 300 ms. An
+  overdrive stage with diode clipping and a cabinet low-pass follows each output (DRIVE fader).
 - **Hardware partitioning.** Eight cards share a DIN 41612 backplane: a
   master card (TOS, drawbar buffers, V_REF, master summers and outputs), a key
   card (25 key buffers), and six *identical* octave-card PCBs. The backplane

@@ -160,18 +160,77 @@ def tb07():
     check("TB07", "output high-pass corner", f"{fc:.1f} Hz", 14 < fc < 18)
 
 
+def tb08():
+    r = raw("tb08_anykey_percussion")
+    t = r["time"]
+    pin, ka = r["V(pin)"], r["V(ka)"]
+    cross = lambda sig, th, t0, up=True: t[(t > t0) & ((sig > th) if up else (sig < th))][0]
+    lo, hi = np.percentile(pin, 1), np.percentile(pin, 99)
+    check("TB08", "detector output at the Pico input (low / high)", f"{lo:.2f} / {hi:.2f} V (RP2350: VIH 2.0 V, max 3.6 V)",
+          lo < 0.5 and 2.5 < hi < 3.4)
+    d_on = cross(pin, 1.65, 0) - 0.020
+    d_off = cross(pin, 1.65, 0.6, False) - 0.600
+    check("TB08", "detector delay: key press / release of the last key", f"{d_on*1e3:.2f} ms / {d_off*1e3:.1f} ms",
+          d_on < 4e-3 and d_off < 20e-3)
+    leg = pin[(t > 0.25) & (t < 0.6)].min() > 1.65
+    re = cross(pin, 1.65, 0.79) - 0.8
+    check("TB08", "single trigger: legato key keeps the detector high, new key after release retriggers",
+          f"legato held: {leg}, retrigger after {re*1e3:.2f} ms", leg and re < 4e-3)
+    vp, db = r["V(vperc)"], r["V(db)"]
+    check("TB08", "percussion DAC full scale / bus before trigger (wiper 1.946 V)",
+          f"{vp.max():.2f} V / {db[(t > 0.01) & (t < 0.02)].mean():.3f} V", 7.5 < vp.max() < 8.3 and abs(db[(t > 0.01) & (t < 0.02)].mean() - 1.946) < 0.02)
+    i0 = t > 0.022
+    rise = t[i0][np.argmax(vp[i0] > 0.9 * vp.max())] - 0.022
+    tu = np.arange(0.09, 0.11, 1 / 2e6)
+    yu = np.interp(tu, t, db)
+    yu = yu - np.polyval(np.polyfit(tu, yu, 2), tu)
+    Y = np.abs(np.fft.rfft(yu * np.hanning(len(yu)))) * 4 / len(yu)
+    f = np.fft.rfftfreq(len(yu), 1 / 2e6)
+    rip = Y[(f > 30e3) & (f < 40e3)].max()
+    check("TB08", "percussion attack (to 90 %) / PWM ripple (36.6 kHz) on the bus at 100 ms", f"{rise*1e3:.2f} ms / {rip*1e3:.2f} mV",
+          rise < 3e-3 and rip < 2e-3)
+    out = r["V(out)"]
+    def lvl(a):
+        ww = (t > a) & (t < a + 0.02)
+        y = out[ww] - out[ww].mean()
+        tt = t[ww]
+        win = np.hanning(len(y))
+        return 20 * np.log10(2 * abs(np.sum(y * win * np.exp(-2j * np.pi * 392 * tt))) / np.sum(win) / (4 / np.pi * 0.5 * 1.5e3 * 134e-6))
+    lv = [lvl(a) for a in (0.025, 0.1, 0.2, 0.3)]
+    check("TB08", "2 2/3' tone with percussion (drawbar pushed in) at 25 / 100 / 200 / 300 ms",
+          " / ".join(f"{v:.1f}" for v in lv) + " dB re one full crosspoint", lv[0] > -3 and lv[1] < lv[0] and lv[3] < -30)
+
+
+def tb09():
+    r = raw("tb09_overdrive")
+    t, y = r["time"], r["V(out)"]
+    st = r.steps()       # DR list 0 .25 .5 .75 1  x  A list 0.1 0.3 1.0 (DR fastest)
+    def H(k, a):
+        tu = np.arange(0.04, 0.06, 1 / 400e3)
+        yu = np.interp(tu, t[st[k]], y[st[k]])
+        h = [2 * abs(np.mean(yu * np.exp(-2j * np.pi * 1e3 * n * tu))) for n in (1, 2, 3)]
+        return 20 * np.log10(h[0] / a), 20 * np.log10(h[1] / h[0]), 20 * np.log10(h[2] / h[0])
+    g0, h20, h30 = H(10, 1.0)
+    check("TB09", "overdrive at DRIVE 0, 1 V peak: gain / H2 / H3", f"{g0:+.2f} dB / {h20:.0f} / {h30:.0f} dBc (clean)",
+          abs(g0) < 0.5 and h20 < -60 and h30 < -60)
+    gm, h2m, h3m = H(9, 0.3)
+    check("TB09", "overdrive at DRIVE 1, 0.3 V peak: gain / H2 / H3", f"{gm:+.1f} dB / {h2m:.1f} / {h3m:.1f} dBc", h3m > -25 and h2m > -35)
+    gh, h2h, h3h = H(2, 0.1)
+    check("TB09", "overdrive at DRIVE 0.5, 0.1 V peak (one note): gain / H2 / H3", f"{gh:+.1f} dB / {h2h:.1f} / {h3h:.1f} dBc", h2h > -30)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-run", action="store_true")
     a = ap.parse_args()
     names = ["tb01_crosspoint_dc", "tb02_chopper_tran", "tb02b_toneode_cap", "tb03_key_buffer",
              "tb04_drawbar_vref", "tb05_sine_filter_ac", "tb05b_sine_filter_mc", "tb06_divider_chain",
-             "tb07_master_summer"]
+             "tb07_master_summer", "tb08_anykey_percussion", "tb09_overdrive"]
     if not a.no_run:
         for n in names:
             print("running", n)
             run(n)
-    for fn in (tb01, tb02, tb03, tb04, tb05, tb06, tb07):
+    for fn in (tb01, tb02, tb03, tb04, tb05, tb06, tb07, tb08, tb09):
         fn()
     RES.mkdir(exist_ok=True)
     out = ["# Block-level verification (LTspice)", "",

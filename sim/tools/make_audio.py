@@ -44,7 +44,10 @@ def render(name):
     r = open_run(SYS / name)
     t = r["time"]
     OUT.mkdir(parents=True, exist_ok=True)
-    for sig, tag in (("V(OUTSQ)", "square"), ("V(OUTSIN)", "sine")):
+    outs = [("V(OUTSQ)", "square"), ("V(OUTSIN)", "sine")]
+    if sc.get("drive", 0) > 0:
+        outs += [("V(OUTSQD)", f"square_drive{sc['drive']:.1f}"), ("V(OUTSIND)", f"sine_drive{sc['drive']:.1f}")]
+    for sig, tag in outs:
         # 4x oversample then box-average down to FS (simple anti-alias)
         sim = r[sig]
         assert np.abs(sim).max() < 7.0, f"{name}: summer close to clipping, rescaling not exact"
