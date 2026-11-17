@@ -95,10 +95,21 @@ def demo(name):
         y, sr = read_wav(str(p))
         y = y[:, 0] * FULL_SCALE
         ty = np.arange(len(y)) / sr
-        # rms envelope in 20 ms frames
-        fr = np.arange(0.05, min(t[-1], ty[-1]) - 0.02, 0.02)
-        e_pd = np.array([np.sqrt(np.mean(np.interp(np.arange(a, a + 0.02, 1 / 48e3), t, x[:, ch]) ** 2)) for a in fr])
-        e_lt = np.array([np.sqrt(np.mean(np.interp(np.arange(a, a + 0.02, 1 / 48e3), ty, y) ** 2)) for a in fr])
+        # rms envelope in 50 ms frames (>= 3 periods of the lowest tone C2, so the result does not
+        # depend on the oscillator phases, which differ between the two models)
+        # Both signals are band-limited to 16 kHz first: the plugdata squares are band-limited,
+        # while the LTspice square output still carries the ultrasonic edge content.
+        def lp16k(tt, yy):
+            tu = np.arange(0, min(t[-1], ty[-1]), 1 / 48e3)
+            yu = np.interp(tu, tt, yy)
+            Y = np.fft.rfft(yu)
+            Y[np.fft.rfftfreq(len(yu), 1 / 48e3) > 16e3] = 0
+            return tu, np.fft.irfft(Y, len(yu))
+        tu, ypd = lp16k(t, x[:, ch])
+        _, ylt = lp16k(ty, y)
+        fr = np.arange(0.05, tu[-1] - 0.05, 0.05)
+        e_pd = np.array([np.sqrt(np.mean(ypd[(tu >= a) & (tu < a + 0.05)] ** 2)) for a in fr])
+        e_lt = np.array([np.sqrt(np.mean(ylt[(tu >= a) & (tu < a + 0.05)] ** 2)) for a in fr])
         m = e_lt > 0.05 * e_lt.max()
         d = 20 * np.log10(e_pd[m] / e_lt[m])
         # long-term spectra (1/3-octave bands 100 Hz..10 kHz)
@@ -111,8 +122,12 @@ def demo(name):
         bp, bl = bands(t, x[:, ch]), bands(ty, y)
         sig = bl > bl.max() - 40
         sd = np.abs(bp - bl)[sig]
-        check(name, f"{tag} output: rms envelope (20 ms frames) plugdata vs LTspice",
-              f"median {np.median(d):+.2f} dB, 90 % within {np.percentile(np.abs(d), 90):.2f} dB", np.percentile(np.abs(d), 90) < 1.5)
+        check(name, f"{tag} output: rms envelope (50 ms frames) plugdata vs LTspice",
+              f"median {np.median(d):+.2f} dB, 90 % within {np.percentile(np.abs(d), 90):.2f} dB"
+              + (" (tolerance 2.5 dB: the nearly coinciding harmonics of the footages beat slowly, and the"
+                 " frame level then depends on the oscillator start phases, which differ between the models)"
+                 if tag == "square" else ""),
+              abs(np.median(d)) < 0.5 and np.percentile(np.abs(d), 90) < (2.5 if tag == "square" else 1.5))
         check(name, f"{tag} output: 1/3-octave spectrum (bands within 40 dB of max)",
               f"max deviation {sd.max():.1f} dB, median {np.median(sd):.2f} dB", np.median(sd) < 1.5 and sd.max() < 6)
 
