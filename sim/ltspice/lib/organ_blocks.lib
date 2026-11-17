@@ -203,27 +203,49 @@ RG N 0 10k
 .ends DRAWBAR_SUM
 
 * ---------------------------------------------------------------------
-* Overdrive ("preamp/cabinet", master card, one per output)
-* Non-inverting TL074 stage: OUT_clip = IN + (voltage across the feedback
-* network), feedback = 1k + DRIVE pot (100k, audio taper ~ DRIVE^2) with
-* 220p, in parallel with asymmetric diode clipping (2 x 1N4148 one way,
-* 1 x 1N4148 the other way: even harmonics). Rg = 4.7k + 1u to GND.
-* Gain of the clipped path: (1k + 100k DRIVE^2)/4.7k = 0.21 ... 21.5.
-* Cabinet: 2.2k / 18n low-pass with 10.5k to GND (divider 0.827 = 1/1.21,
-* so the clean gain at DRIVE = 0 is exactly 1; corner 4.9 kHz), follower.
-* DRIVE = 0: clean (diodes stay off for organ levels).
+* Overdrive ("tube" preamp + cabinet, master card, one per output) - rev. 3b
+* Two J201 common-source stages (square-law transfer = triode-like, mainly
+* even harmonics, gradual compression): Rd 15k from +12 V, Rs 220 + 820 //
+* 22u (Id ~0.33 mA, drain ~6.7 V), stage gain ~13, 1u / 1M coupling.
+* DRIVE = dual-gang pot:
+*   gang 1: input level into the JFETs, gw = 0.08 * 10^(-0.5 (1-DRIVE))
+*           (-10 dB ... 0 dB; at DRIVE 1 a single note gives ~8 mV, a full
+*           chord ~80 mV at the first gate)
+*   gang 2: crossfade dry -> JFET path (linear, wiper = DRY (1-DRIVE) + WET DRIVE)
+* The JFET path is scaled back by KW = 1/(0.08 x 172) so that its small-signal
+* gain at DRIVE 1 is 1. Cabinet: 2nd-order Butterworth low-pass 3.5 kHz.
+* DRIVE = 0: dry signal only (no JFET noise), cabinet low-pass.
 * ---------------------------------------------------------------------
 .subckt OVERDRIVE IN OUT VP VN params: DRIVE=0
-X1 IN N VP VN O TL07X
-RG N G 4.7k
-CG G 0 1u
-RF O N {1k + 100k*DRIVE*DRIVE}
-CF O N 220p
-D1 O M 1N4148
-D2 M N 1N4148
-D3 N O 1N4148
-RT O T 2.2k
-RT2 T 0 10.5k
-CT T 0 18n
-X2 T OUT VP VN OUT TL07X
+.param gw={0.08*pwr(10, -0.5*(1-DRIVE))}
+.param kw={1/(0.08*172)}
+X0 IN B VP VN B TL07X
+RW1 B W1 {100k*(1-gw)}
+RW2 W1 0 {100k*gw}
+CC1 W1 G1 1u
+RG1 G1 0 1Meg
+J1 D1 G1 S1 J201
+RD1 VP D1 15k
+RS1 S1 S1B 220
+RSB1 S1B 0 820
+CS1 S1B 0 22u
+CC2 D1 G2 1u
+RG2 G2 0 1Meg
+J2 D2 G2 S2 J201
+RD2 VP D2 15k
+RS2 S2 S2B 220
+RSB2 S2B 0 820
+CS2 S2B 0 22u
+CC3 D2 E 1u
+RE1 E W2 {100k*(1-kw)}
+RE2 W2 0 {100k*kw}
+X1 W2 WET VP VN WET TL07X
+RX1 B M {10k*DRIVE+1m}
+RX2 WET M {10k*(1-DRIVE)+1m}
+X2 M MB VP VN MB TL07X
+RC1 MB C1N 10k
+RC2 C1N CP 10k
+CC1N C1N OUT 6.8n
+CC2P CP 0 3.3n
+X3 CP OUT VP VN OUT TL07X
 .ends OVERDRIVE

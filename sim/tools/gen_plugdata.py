@@ -45,8 +45,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).parent))
 from organ_spec import KEYS, CARDS, TOS_OCT, SINE, RFSUM, pico_plan, midi_name  # noqa: E402
-from organ_spec import (PERC_A, PERC_TAU, VIB_DELAY, VIB_FADE, OD_RG, OD_RF0, OD_RPOT,  # noqa: E402
-                        OD_NVT, OD_IS, OD_FC, OD_K, OD_P)
+from organ_spec import (PERC_A, PERC_TAU, VIB_DELAY, VIB_FADE, OD_GMAX, OD_RANGE, OD_GAIN,  # noqa: E402
+                        OD_CAB_R, OD_CAB_C1, OD_CAB_C2)
 
 FOOT = [("16'", -12), ("8'", 0), ("4'", 12), ("2 2/3'", 19), ("2'", 24), ("1 3/5'", 28)]
 LO = min(CARDS)                 # lowest octave card: the tos~ phases are generated at this octave
@@ -373,35 +373,118 @@ def pico():
     p.save("pico_fw.pd")
 
 
+def jfet_table(step=0.01, lo=-3.0, hi=3.0):
+    """Static transfer of one J201 stage (drain deviation vs gate drive), from LTspice tb09b."""
+    import numpy as np
+    from ltraw import RawRead
+    r = RawRead(str(ROOT / "sim" / "ltspice" / "tb" / "tb09b_jfet_transfer.raw"))
+    v, d = r["VIN"], r["V(D2)"]
+    o = np.argsort(v)
+    v, d = v[o], d[o]
+    x = np.arange(lo, hi + step / 2, step)
+    y = np.interp(x, v, d) - np.interp(0.0, v, d)
+    # The static slope at the bias point is 14.2 per stage, the circuit's 1 kHz gain 13.1 per stage
+    # (172 for both, tb09 / probe): scale so that the small-signal gain matches the circuit.
+    y = y * np.sqrt(OD_GAIN) / abs((np.interp(step, x, y) - np.interp(-step, x, y)) / (2 * step))
+    y = np.concatenate([[y[0]], y, [y[-1]]])         # guard points for tabread4~
+    return x, y
+
+
 def overdrive():
-    """[od_stage~] preamp/cabinet overdrive of one master output. Inlet~: signal (V),
-    inlet: DRIVE 0..1. Same law as the LTspice OVERDRIVE stage (fitted to tb09)."""
-    p = Patch(900, 420)
-    p.text(20, 10, "od_stage~ (overdrive): non-inverting op-amp stage with asymmetric diode clipping in the feedback. "
-                   "out = K * LP(x + v): v = voltage across the feedback = smooth minimum of the resistor voltage "
-                   "Rf*i and the diode voltage nVt*ln(1+i/Is) (2 diodes positive, 1 negative), i = x/Rg, "
-                   "Rf = 1k + 100k*DRIVE^2; cabinet low-pass 4.86 kHz, K = 0.827 (clean gain 1).", 110)
+    """[od_stage~] JFET "tube" preamp + cabinet of one master output. Inlet~: signal (V),
+    inlet: DRIVE 0..1. Same structure as the LTspice OVERDRIVE stage (revision 3b)."""
+    x, y = jfet_table()
+    n = len(y)
+    p = Patch(1000, 560)
+    p.text(20, 10, "od_stage~ (overdrive, revision 3b): two J201 common-source stages, each = the static "
+                   "transfer curve from LTspice tb09b (table, cubic interpolation) followed by its 1u/1M "
+                   f"coupling high-pass. DRIVE: JFET input level {OD_GMAX} * 10^(-{OD_RANGE} (1-DRIVE)) and a dry/wet "
+                   f"crossfade; JFET path scaled by 1/({OD_GMAX} * {OD_GAIN:g}). Cabinet: 2nd-order "
+                   "Sallen-Key low-pass 3.5 kHz.", 120)
+    tab = p.obj(700, 110, f"array define $0-jfet {n}")
+    lb = p.obj(560, 80, "loadbang")
+    fill = p.msg(560, 150, " ".join(f"{v:.5g}" for v in y), 60)
+    p.c(lb, 0, fill, 0)
+    aset = p.obj(560, 190, "array set $0-jfet")
+    p.c(fill, 0, aset, 0)
     i = p.obj(20, 110, "inlet~")
     d = p.obj(400, 110, "inlet")
-    rf = p.obj(400, 140, f"expr {OD_RF0:g} + {OD_RPOT:g}*$f1*$f1")
-    p.c(d, 0, rf, 0)
-    lb = p.obj(560, 110, "loadbang")
-    z = p.msg(560, 140, "0")
-    p.c(lb, 0, z, 0)
-    p.c(z, 0, rf, 0)
-    u = f"($f2*abs($v1)/{OD_RG:g})"
-    vd = f"(if($v1 > 0, {2*OD_NVT:.6f}, {OD_NVT:.6f})*log(1+abs($v1)/{OD_RG:g}/{OD_IS:g}))"
-    ex = p.obj(20, 200, f"expr~ $v1 + if($v1 > 0, 1, -1) * {u} * {vd} / pow(pow({u}, {OD_P}) + pow({vd}, {OD_P}) + 1e-30, {1/OD_P:.6f})", 60)
-    p.c(i, 0, ex, 0)
-    p.c(rf, 0, ex, 1)
-    lp = p.obj(20, 300, f"lop~ {OD_FC:.0f}")
-    p.c(ex, 0, lp, 0)
-    k = p.obj(20, 330, f"*~ {OD_K:.5f}")
-    p.c(lp, 0, k, 0)
-    o = p.obj(20, 370, "outlet~")
-    p.c(k, 0, o, 0)
+    dl = p.obj(400, 80, "t b")
+    p.c(lb, 0, dl, 0)
+    z = p.msg(400, 140, "0")
+    p.c(dl, 0, z, 0)
+    dd = p.obj(400, 170, "clip 0 1")
+    p.c(d, 0, dd, 0)
+    p.c(z, 0, dd, 0)
+    pr = p.obj(400, 200, f"expr {OD_GMAX}*pow(10, -{OD_RANGE}*(1-$f1)); $f1; 1-$f1", 30)
+    p.c(dd, 0, pr, 0)
+    # stage 1
+    g1 = p.obj(20, 240, "*~")
+    p.c(i, 0, g1, 0)
+    p.c(pr, 0, g1, 1)
+    def stage(src, y0, k):
+        # bias shift: the bypassed source resistor (820 ohm // 22 uF, tau ~10 ms) follows the mean
+        # drain-current deviation -dVd/15k; its voltage is subtracted from the gate drive
+        fb = p.obj(260, y0, f"r~ $0-fb{k}")
+        sub = p.obj(20, y0 - 25, "-~")
+        p.c(src, 0, sub, 0)
+        p.c(fb, 0, sub, 1)
+        ix = p.obj(20, y0, f"expr~ ($v1 - ({x[0]:g}))/{x[1]-x[0]:g} + 1", 25)
+        p.c(sub, 0, ix, 0)
+        cl = p.obj(20, y0 + 30, f"clip~ 1 {n - 2}")
+        p.c(ix, 0, cl, 0)
+        tr = p.obj(20, y0 + 60, "tabread4~ $0-jfet")
+        p.c(cl, 0, tr, 0)
+        idv = p.obj(260, y0 + 60, f"*~ {-820/15e3:.6f}")
+        p.c(tr, 0, idv, 0)
+        lp = p.obj(260, y0 + 90, "lop~ 16")
+        p.c(idv, 0, lp, 0)
+        sf = p.obj(260, y0 + 120, f"s~ $0-fb{k}")
+        p.c(lp, 0, sf, 0)
+        hp = p.obj(20, y0 + 90, "hip~ 0.16")
+        p.c(tr, 0, hp, 0)
+        return hp
+    s1 = stage(g1, 270, 1)
+    p.text(200, 300, "JFET stage 1 (inverting)")
+    # gate blocking of stage 2: on loud peaks its gate conducts (above ~1.0 V of drive, LTspice tb09b)
+    # and charges the 1 uF coupling capacitor through the 15k drain resistor of stage 1; it discharges
+    # through 1M. Leaky integrator c = lowpass_0.16Hz(66.7 * max(0, v - c - 1.0)), subtracted from v.
+    gc = p.obj(440, 400, "r~ $0-gc")
+    gsub = p.obj(440, 340, "-~")
+    p.c(s1, 0, gsub, 0)
+    p.c(gc, 0, gsub, 1)
+    gon = p.obj(600, 340, "-~ 1.0")
+    p.c(gsub, 0, gon, 0)
+    gmx = p.obj(600, 370, "max~ 0")
+    p.c(gon, 0, gmx, 0)
+    gk = p.obj(600, 400, f"*~ {1/(15e3*1e-6):.4f}")
+    p.c(gmx, 0, gk, 0)
+    glp = p.obj(600, 430, f"lop~ {1/(2*3.14159265*1e6*1e-6):.4f}")
+    p.c(gk, 0, glp, 0)
+    gnorm = p.obj(600, 460, "*~ 1")
+    p.c(glp, 0, gnorm, 0)
+    gs = p.obj(600, 490, "s~ $0-gc")
+    p.c(gnorm, 0, gs, 0)
+    s2 = stage(gsub, 430, 2)
+    p.text(200, 460, "JFET stage 2 (inverting)")
+    kw = p.obj(20, 525, f"*~ {1 / (OD_GMAX * OD_GAIN):.6f}")
+    p.c(s2, 0, kw, 0)
+    wet = p.obj(20, 550, "*~")
+    p.c(kw, 0, wet, 0)
+    p.c(pr, 1, wet, 1)
+    dry = p.obj(200, 550, "*~")
+    p.c(i, 0, dry, 0)
+    p.c(pr, 2, dry, 1)
+    sm = p.obj(20, 580, "+~")
+    p.c(wet, 0, sm, 0)
+    p.c(dry, 0, sm, 1)
+    cab = p.obj(20, 610, f"sk_lowpass~ {OD_CAB_R:g} {OD_CAB_C1:g} {OD_CAB_C2:g}")
+    p.c(sm, 0, cab, 0)
+    p.text(260, 610, "cabinet 3.5 kHz")
+    o = p.obj(20, 640, "outlet~")
+    p.c(cab, 0, o, 0)
+    del tab
     p.save("od_stage~.pd")
-
 
 def octave_card():
     """[octave_card~ n R1 C11 C21 R2 C12 C22]"""
@@ -802,7 +885,7 @@ def test_overdrive():
     p.c(lb, 0, dsp, 0)
     op = p.msg(20, 80, "open -bytes 4 test/overdrive_pd.wav, start")
     p.c(lb, 0, op, 0)
-    dl = p.obj(200, 80, "delay 300")
+    dl = p.obj(200, 80, "delay 3000")
     p.c(lb, 0, dl, 0)
     st = p.msg(200, 110, "stop")
     p.c(dl, 0, st, 0)

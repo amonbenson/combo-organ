@@ -67,8 +67,8 @@ D = [[C4, 0.05, 0.25], [C4 + 4, 0.35, 0.55], [C4 + 7, 0.65, 0.85],
      [C3, 1.75, 2.15], [C3 + 7, 1.75, 2.15], [C4, 1.75, 2.15]]
 sc.append({"name": "demo_d_percussion", "tstop": "2.25",
            "description": "Audio demo: percussion (3rd harmonic, fast) with drawbars 16' 8'; C4 E4 G4 staccato, "
-                          "legato C5-B4-A4 (one trigger), chord C3 G3 C4; overdrive outputs at DRIVE 0.6",
-           "notes": D, "drawbars": [[0, {"16": 1, "8": 1}]], "percussion": True, "drive": 0.6,
+                          "legato C5-B4-A4 (one trigger), chord C3 G3 C4",
+           "notes": D, "drawbars": [[0, {"16": 1, "8": 1}]], "percussion": True,
            "extra_saves": ["XMASTER:VPERC", "DB223", "PWM"]})
 
 # Ideal divider outputs (2x faster) everywhere except the smoke test and sys02, which keep the

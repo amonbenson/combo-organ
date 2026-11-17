@@ -191,11 +191,6 @@ def demo_d(r, sc):
     b4 = lv(6, 90, 1.20, 1.23)                                      # B4 -> 2 2/3' = F#6 (MIDI 90)
     check(sc["name"], "legato: 2 2/3' of C5 (G6) at its attack / of B4 (F#6) when played legato",
           f"{c5:.1f} / {b4:.1f} dB (B4 only gets the decaying tail, no new attack)", c5 > -4 and b4 < c5 - 10)
-    w = (t > 1.8) & (t < 2.1)
-    rc = np.sqrt(np.mean(r["V(OUTSIN)"][w] ** 2))
-    rd = np.sqrt(np.mean(r["V(OUTSIND)"][w] ** 2))
-    check(sc["name"], "overdrive (DRIVE 0.6) on the chord: rms sine output clean / overdriven",
-          f"{rc*1e3:.0f} / {rd*1e3:.0f} mV", rd > rc)
 
 
 def main():

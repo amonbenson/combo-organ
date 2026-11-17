@@ -18,9 +18,15 @@ LTSPICE = r"C:\Program Files\ADI\LTspice\LTspice.exe"
 def render(demo, drive, tag="sine"):
     REN.mkdir(parents=True, exist_ok=True)
     src = AUD / f"{demo}_{tag}.wav"
+    if not src.exists():
+        print("skip (no clean render yet):", src.name)
+        return
     out = AUD / f"{demo}_{tag}_drive{drive:.1f}.wav"
     name = f"od_{demo}_{tag}_{drive:.1f}".replace(".", "p")
     cir = REN / f"{name}.cir"
+    import wave
+    with wave.open(str(src)) as w:
+        dur = w.getnframes() / w.getframerate()
     cir.write_text(f"""* overdrive render of {src.name}, DRIVE = {drive}
 .include ../../lib/organ_models.lib
 .include ../../lib/organ_blocks.lib
@@ -30,7 +36,7 @@ VW W 0 wavefile="{src}" chan=0
 EIN IN 0 W 0 2.5
 XOD IN OUT VP VN OVERDRIVE DRIVE={drive}
 EOUT O2 0 OUT 0 0.4
-.tran 0 1.7 0 10u
+.tran 0 {dur:.2f} 0 10u
 .wave "{out}" 16 48k V(O2)
 .save V(O2)
 .end
@@ -40,6 +46,6 @@ EOUT O2 0 OUT 0 0.4
 
 
 if __name__ == "__main__":
-    for d in ("demo_a_chords", "demo_b_melody", "demo_c_registration"):
+    for d in ("demo_a_chords", "demo_b_melody", "demo_c_registration", "demo_d_percussion"):
         for drive in (0.5, 1.0):
             render(d, drive)

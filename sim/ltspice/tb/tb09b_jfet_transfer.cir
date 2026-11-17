@@ -1,0 +1,20 @@
+* TB09b - static transfer of one J201 stage of the overdrive preamp (for the plugdata table)
+* Audio-frequency view: the bypassed part of the source resistor (820 // 22u) holds its
+* bias voltage, so it is replaced by a DC source at that voltage (0.288 V at Id = 0.351 mA).
+* Stage 1 is driven from the input attenuator (~8k), stage 2 from the 15k drain of stage 1
+* (this resistance limits the gate when it conducts). Sweep of the gate-side source voltage.
+.include ../lib/organ_models.lib
+VP VP 0 12
+VSB SB 0 0.288
+VIN IN 0 0
+RIN1 IN G1 8k
+J1 D1 G1 S1 J201
+RS1 S1 SB 220
+RD1 VP D1 15k
+RIN2 IN G2 15k
+J2 D2 G2 S2 J201
+RS2 S2 SB 220
+RD2 VP D2 15k
+.dc VIN -3 3 2m
+.save V(D1) V(D2) V(G2)
+.end

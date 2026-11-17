@@ -67,7 +67,9 @@ class RawRead:
             raise KeyError(f"{name} not in {self.path}; available: {self.names[:20]}...")
         col = self._rec[f"v{k}"]
         if k == 0:
-            return np.abs(col.real if self.complex else col).astype(np.float64)
+            x = (col.real if self.complex else col).astype(np.float64)
+            # LTspice may flag points by the sign of the time value; other sweeps keep their sign
+            return np.abs(x) if self.names[0].lower() == "time" else x
         return np.asarray(col, dtype=np.complex128 if self.complex else np.float64)
 
     def __contains__(self, name: str) -> bool:

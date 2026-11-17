@@ -5,7 +5,7 @@ Simulation of the complete instrument at component level: every one of the 150 c
 V_REF and the master summers is in the netlist. The design document
 ([../docs](../docs)) is the specification. Where the simulation showed that a part of it would
 not work as intended with real component behaviour, the circuit was revised. Those revisions
-(R1–R9) are listed below and are carried over into the design document (revision 3).
+(R1–R9b) are listed below and are carried over into the design document (revision 3b).
 
 Current pitch layout: keys C3–C5, tones C2–E7 on octave cards 2–7, TOS = Raspberry Pi Pico 2
 producing C8–B8. Everything pitch-related comes from [tools/organ_spec.py](tools/organ_spec.py).
@@ -175,14 +175,30 @@ key, then fade it in over 200 ms. It resets when all keys are up; a switch turns
 This is pure firmware (no extra hardware). It is modelled in plugdata (`pico_fw.pd`) and checked
 there; the LTspice TOS has fixed frequencies.
 
-### R9 – Overdrive (preamp/cabinet) stage
+### R9 – Overdrive (preamp/cabinet) stage, JFET version (R9b)
 
-After each master output: a TL074 non-inverting stage. Its feedback is 1 kΩ + DRIVE potentiometer
-(100 kΩ, audio taper) in parallel with asymmetric diode clipping (2 diodes / 1 diode, for even
-harmonics), followed by a 4.9 kHz cabinet low-pass with a divider that makes the clean gain exactly
-1. tb09: DRIVE 0 is clean (H2 −87 dBc at 1 V); DRIVE 0.5 on a single note gives +13 dB and 9 %
-THD; DRIVE 1 gives 15–20 % THD. The plugdata model uses the same physics (resistor/diode smooth
-minimum with the 1N4148 model's n and I_s) and matches tb09 within 0.4 dB.
+The first version (a TL074 with asymmetric diode clipping) sounded too harsh. A silicon diode
+goes from off to clamping within about 100 mV, the clipped path reached ×21, and even single
+notes got 15–20 % THD with a dominant 3rd harmonic. It was replaced by a "tube" preamp emulation:
+two J201 common-source stages (square-law transfer like a triode, I_D 0.33 mA, drain 6.7 V,
+gain 13 each). The DRIVE pot is a dual-gang control: one gang sets the JFET input level
+(−10 … 0 dB), the other crossfades dry → JFET path. DRIVE 0 is therefore the clean dry signal
+with no JFET noise. The JFET path is scaled to unity for single notes, and a 2nd-order 3.5 kHz
+cabinet low-pass follows.
+
+tb09 (1 kHz, measured after 2.8 s, when the 1 s coupling time constants have settled):
+
+| Setting | Gain | H2 | H3 | THD |
+| --- | --- | --- | --- | --- |
+| DRIVE 1, single note (0.1 V) | −0.1 dB | −32.5 dBc | −64 dBc | 2.4 % |
+| DRIVE 1, medium (0.3 V) | −0.3 dB | −22.4 dBc | −45 dBc | 7.6 % |
+| DRIVE 1, full chord (1 V) | −6.6 dB | −23 dBc | −14 dBc | 21 % |
+
+The plugdata model uses the JFET's static transfer curve from LTspice (tb09b, as a table) plus
+the stage dynamics: coupling high-passes, the bias shift of the bypassed source resistor, and
+gate blocking of stage 2. Gain matches within 0.23 dB, and H2/H3 within 2.7 dB, except for H2 of
+full chords at high DRIVE (plugdata 3–14 dB lower: the circuit's dynamic bias asymmetry is only
+partly modelled).
 
 ## Figures
 
@@ -236,8 +252,8 @@ instrument (master square and master sine output, 2.5 V = 0 dBFS, no normalisati
 | `demo_a_chords_*.wav` | C – F – G7 – C chords in the C3 octave, drawbars 16′ 8′ 4′ |
 | `demo_b_melody_*.wav` | arpeggio C4…C5, drawbars 8′ full, 2⅔′ ¾, 1⅗′ 0.6 |
 | `demo_c_registration_*.wav` | C3–E3–G3 held while the drawbars are pulled out one by one (8′, 16′, 4′, 2⅔′, 2′, 1⅗′) every 250 ms |
-| `demo_d_percussion_*.wav` | percussion with drawbars 16′ 8′: C4 E4 G4 staccato (each retriggers), legato C5–B4–A4 (one trigger), chord; `_drive0.6` files from the overdrive outputs of the same run |
-| `<demo>_sine_drive0.5/1.0.wav` | demos A–C (sine output) played through the simulated overdrive stage (LTspice wavefile source, `make_overdrive_audio.py`) |
+| `demo_d_percussion_*.wav` | percussion with drawbars 16′ 8′: C4 E4 G4 staccato (each retriggers), legato C5–B4–A4 (one trigger), chord C3 G3 C4 |
+| `<demo>_sine_drive0.5/1.0.wav` | the demos (sine output) played through the simulated JFET overdrive stage at DRIVE 0.5 / 1.0 (LTspice wavefile source, `make_overdrive_audio.py`) |
 
 ## Realtime model (plugdata)
 
@@ -247,7 +263,7 @@ clamps, band-limited raw squares, and the Pico 2 tune and vibrato. Each test pat
 LTspice scenario, and the result is compared in
 [results/plugdata_vs_ltspice.md](results/plugdata_vs_ltspice.md): the drawbar law matches within
 0.1 dB (above position 0.2), the summing within 0.1 dB, and the full-polyphony card levels
-within 0.4 V; the overdrive matches tb09 within 0.4 dB; the vibrato delay and the percussion
+within 0.4 V; the overdrive matches tb09 within 0.23 dB in gain; the vibrato delay and the percussion
 single trigger behave as specified. Details: [plugdata/README.md](plugdata/README.md).
 
 ## Open items (not covered by the simulation)

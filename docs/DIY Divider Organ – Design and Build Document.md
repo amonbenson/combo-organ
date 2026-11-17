@@ -1,6 +1,6 @@
 # DIY Divider Organ – Design and Build Document
 
-Nov 17, 2026 · @Amon Benson · Revision 3 (see Section 12)
+Nov 17, 2026 · @Amon Benson · Revision 3b (see Section 12)
 
 ## 1. Overview
 
@@ -64,7 +64,7 @@ Each concept has exactly one term in this document. Pitches use scientific pitch
 | any-key detector | ANYKEY | Diode-OR of all key lines and a comparator on the key card. High while at least one key line is above 3 V. Input of the Pico 2. |
 | percussion | – | Decaying voltage added to the 2⅔′ drawbar bus when the first key goes down after all keys were up (single trigger). |
 | vibrato delay | – | The vibrato starts only 300 ms after the first key goes down. |
-| overdrive stage | – | Diode-clipping op-amp stage with cabinet low-pass after each master output. Its DRIVE fader goes from clean to maximum distortion. |
+| overdrive stage | – | JFET "tube" preamp (two J201 stages) with cabinet low-pass after each master output. Its DRIVE fader goes from clean to maximum distortion. |
 | master card | – | Plug-in card with TOS, drawbar buffers, V\_REF buffer and the output stages. |
 | backplane | – | Board that connects all cards. |
 | slot | – | One connector position on the backplane. |
@@ -244,10 +244,27 @@ Pico 2 interfaces: 12 note outputs; ADC inputs for tune, vibrato depth and rate;
 
 ### Overdrive stage (master card, 2×)
 
-- After each master output (square and sine): a TL074 non-inverting stage. Its input is the master output. Its inverting input goes to GND through 4.7 kΩ + 1 µF (34 Hz).
-- Feedback: 1 kΩ + DRIVE potentiometer (100 kΩ, audio taper; a dual-gang pot serves both stages) with 220 pF, in parallel with asymmetric diode clipping: 2 × 1N4148 in series one way, 1 × 1N4148 the other way (even harmonics, like a tube preamp). The output is the input plus the clipped feedback voltage.
-- Cabinet: 2.2 kΩ, 10.5 kΩ to GND, 18 nF to GND (low-pass 4.9 kHz, divider 1/1.21). Then a TL074 follower. The divider makes the clean gain at DRIVE = 0 exactly 1, so turning the fader up does not first add volume without distortion.
-- Simulated (1 kHz sine): DRIVE 0 is clean (H2 −87 dBc at 1 V peak). DRIVE 0.5 at a single-note level (0.1 V) gives +13 dB and 9 % THD. DRIVE 1 gives about 15–20 % THD, mostly 3rd and 2nd harmonics.
+A "tube" preamp emulation after each master output (square and sine): two J201 JFET common-source stages. A JFET has a square-law transfer curve like a triode. It therefore distorts mainly into the 2nd harmonic and compresses gradually instead of clipping; the stronger 3rd harmonic appears only when chords drive it hard.
+
+- Input buffer: TL074 follower (dry signal).
+- JFET stage (2× in series): J201, 15 kΩ from +12 V to the drain, 220 Ω plus 820 Ω ∥ 22 µF in the source (I\_D ≈ 0.33 mA, drain at about 6.7 V, gain about 13). 1 µF / 1 MΩ coupling to the gate. Each stage gets a trimmer in the source to set the drain to 6.5–7 V, because J201s vary.
+- DRIVE is a dual-gang potentiometer:
+  - gang 1 sets the level into the JFETs: 0.08 · 10^(−0.5 · (1 − DRIVE)), i.e. −10 … 0 dB (an attenuator 100 kΩ … 8 kΩ before the first gate);
+  - gang 2 crossfades from the dry signal (DRIVE 0) to the JFET path (DRIVE 1), linear.
+- The JFET path is scaled back by 1/(0.08 · 172) (divider plus TL074 follower), so that a single note keeps its level at full DRIVE.
+- Cabinet: 2nd-order Sallen-Key Butterworth low-pass at 3.5 kHz (10 kΩ, 10 kΩ, 6.8 nF, 3.3 nF, TL074 follower) for the sum.
+- One TL074 per stage (buffer, JFET-path follower, crossfade buffer, cabinet filter).
+- DRIVE 0 is the dry signal only, so it is clean and the JFETs add no noise.
+- Simulated (1 kHz sine, settled):
+
+  | Setting | Gain | H2 | H3 | THD |
+  | --- | --- | --- | --- | --- |
+  | DRIVE 0, 1 V peak | 0.0 dB | – | – | 0 % |
+  | DRIVE 1, single note (0.1 V) | −0.1 dB | −32.5 dBc | −64 dBc | 2.4 % |
+  | DRIVE 1, medium (0.3 V) | −0.3 dB | −22.4 dBc | −45 dBc | 7.6 % |
+  | DRIVE 1, full chord (1 V) | −6.6 dB (compression) | −23 dBc | −14 dBc | 21 % |
+
+  The first diode-clipping version (revision 3) reached 15–20 % THD with a dominant 3rd harmonic already on single notes, which sounded harsh.
 
 Schematic of one complete signal path (one key, one drawbar, one crosspoint, one chopper, mixer):
 
@@ -537,3 +554,4 @@ Other footages: multiply the frequencies by 8 / footage. The resonance frequenci
 | 3 – R7 | Any-key detector (diode-OR + comparator) to the Pico 2; percussion (3rd harmonic, normal, fast, on/off) as Pico PWM → DAC → summing input of the 2⅔′ drawbar buffer | Feature request; no extra crosspoints needed |
 | 3 – R8 | Delayed vibrato (300 ms after the first key, 200 ms fade-in, switch) in the Pico 2 firmware | Feature request; uses the same detector |
 | 3 – R9 | Overdrive stage with cabinet low-pass after each master output, DRIVE fader | Feature request (B3 preamp/cabinet character) |
+| 3b – R9b | Overdrive stage replaced: two J201 JFET stages (triode-like square law), dual-gang DRIVE (input level + dry/wet crossfade), 3.5 kHz 2nd-order cabinet | The diode clipper sounded too harsh |

@@ -3,7 +3,7 @@
 #X obj 20 20 loadbang;
 #X msg 20 50  \; pd dsp 1;
 #X msg 20 80 open -bytes 4 test/overdrive_pd.wav \, start;
-#X obj 200 80 delay 300;
+#X obj 200 80 delay 3000;
 #X msg 200 110 stop;
 #X obj 20 700 writesf~ 15;
 #X obj 300 20 osc~ 1000;

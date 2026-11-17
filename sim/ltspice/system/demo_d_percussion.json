@@ -1,7 +1,7 @@
 {
  "name": "demo_d_percussion",
  "tstop": "2.25",
- "description": "Audio demo: percussion (3rd harmonic, fast) with drawbars 16' 8'; C4 E4 G4 staccato, legato C5-B4-A4 (one trigger), chord C3 G3 C4; overdrive outputs at DRIVE 0.6",
+ "description": "Audio demo: percussion (3rd harmonic, fast) with drawbars 16' 8'; C4 E4 G4 staccato, legato C5-B4-A4 (one trigger), chord C3 G3 C4",
  "notes": [
   [
    60,
@@ -59,7 +59,6 @@
   ]
  ],
  "percussion": true,
- "drive": 0.6,
  "extra_saves": [
   "XMASTER:VPERC",
   "DB223",

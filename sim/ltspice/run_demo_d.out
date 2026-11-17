@@ -13,3 +13,29 @@
 17:29:38  demo_d_percussion.cir: start segment 7/23 (free RAM 18.2 GB, 1 running)
 17:30:30  demo_d_percussion.cir: segment 7/23 done in 52 s
 17:30:30  demo_d_percussion.cir: start segment 8/23 (free RAM 18.1 GB, 1 running)
+17:31:18  demo_d_percussion.cir: segment 8/23 done in 48 s
+17:31:18  demo_d_percussion.cir: start segment 9/23 (free RAM 18.1 GB, 1 running)
+17:32:02  demo_d_percussion.cir: segment 9/23 done in 44 s
+17:32:02  demo_d_percussion.cir: start segment 10/23 (free RAM 18.1 GB, 1 running)
+17:32:44  demo_d_percussion.cir: segment 10/23 done in 42 s
+17:32:44  demo_d_percussion.cir: start segment 11/23 (free RAM 18.3 GB, 1 running)
+17:33:24  demo_d_percussion.cir: segment 11/23 done in 40 s
+17:33:24  demo_d_percussion.cir: start segment 12/23 (free RAM 18.3 GB, 1 running)
+17:34:08  demo_d_percussion.cir: segment 12/23 done in 44 s
+17:34:08  demo_d_percussion.cir: start segment 13/23 (free RAM 18.2 GB, 1 running)
+17:34:48  demo_d_percussion.cir: segment 13/23 done in 40 s
+17:34:48  demo_d_percussion.cir: start segment 14/23 (free RAM 18.2 GB, 1 running)
+17:35:30  demo_d_percussion.cir: segment 14/23 done in 42 s
+17:35:30  demo_d_percussion.cir: start segment 15/23 (free RAM 18.2 GB, 1 running)
+17:36:08  demo_d_percussion.cir: segment 15/23 done in 38 s
+17:36:08  demo_d_percussion.cir: start segment 16/23 (free RAM 18.2 GB, 1 running)
+17:37:02  demo_d_percussion.cir: segment 16/23 done in 54 s
+17:37:02  demo_d_percussion.cir: start segment 17/23 (free RAM 18.2 GB, 1 running)
+17:37:48  demo_d_percussion.cir: segment 17/23 done in 46 s
+17:37:48  demo_d_percussion.cir: start segment 18/23 (free RAM 18.2 GB, 1 running)
+17:38:38  demo_d_percussion.cir: segment 18/23 done in 50 s
+17:38:38  demo_d_percussion.cir: start segment 19/23 (free RAM 18.2 GB, 1 running)
+17:39:30  demo_d_percussion.cir: segment 19/23 done in 52 s
+17:39:30  demo_d_percussion.cir: start segment 20/23 (free RAM 18.1 GB, 1 running)
+17:39:32  demo_d_percussion.cir: segment demo_d_percussion.seg19.cir FAILED (see demo_d_percussion.seg19.log); not retried
+17:39:34  all done

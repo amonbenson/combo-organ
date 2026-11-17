@@ -45,8 +45,6 @@ def render(name):
     t = r["time"]
     OUT.mkdir(parents=True, exist_ok=True)
     outs = [("V(OUTSQ)", "square"), ("V(OUTSIN)", "sine")]
-    if sc.get("drive", 0) > 0:
-        outs += [("V(OUTSQD)", f"square_drive{sc['drive']:.1f}"), ("V(OUTSIND)", f"sine_drive{sc['drive']:.1f}")]
     for sig, tag in outs:
         # 4x oversample then box-average down to FS (simple anti-alias)
         sim = r[sig]

@@ -202,21 +202,27 @@ def tb08():
 
 
 def tb09():
+    """JFET overdrive (revision 3b), measured at 2.8-2.9 s (coupling capacitors settled)."""
     r = raw("tb09_overdrive")
     t, y = r["time"], r["V(out)"]
     st = r.steps()       # DR list 0 .25 .5 .75 1  x  A list 0.1 0.3 1.0 (DR fastest)
     def H(k, a):
-        tu = np.arange(0.04, 0.06, 1 / 400e3)
+        tu = np.arange(2.8, 2.9, 1 / 400e3)
         yu = np.interp(tu, t[st[k]], y[st[k]])
-        h = [2 * abs(np.mean(yu * np.exp(-2j * np.pi * 1e3 * n * tu))) for n in (1, 2, 3)]
-        return 20 * np.log10(h[0] / a), 20 * np.log10(h[1] / h[0]), 20 * np.log10(h[2] / h[0])
-    g0, h20, h30 = H(10, 1.0)
-    check("TB09", "overdrive at DRIVE 0, 1 V peak: gain / H2 / H3", f"{g0:+.2f} dB / {h20:.0f} / {h30:.0f} dBc (clean)",
-          abs(g0) < 0.5 and h20 < -60 and h30 < -60)
-    gm, h2m, h3m = H(9, 0.3)
-    check("TB09", "overdrive at DRIVE 1, 0.3 V peak: gain / H2 / H3", f"{gm:+.1f} dB / {h2m:.1f} / {h3m:.1f} dBc", h3m > -25 and h2m > -35)
-    gh, h2h, h3h = H(2, 0.1)
-    check("TB09", "overdrive at DRIVE 0.5, 0.1 V peak (one note): gain / H2 / H3", f"{gh:+.1f} dB / {h2h:.1f} / {h3h:.1f} dBc", h2h > -30)
+        h = [2 * abs(np.mean(yu * np.exp(-2j * np.pi * 1e3 * n * tu))) for n in (1, 2, 3, 5)]
+        thd = np.sqrt(sum(x * x for x in h[1:])) / h[0]
+        return 20 * np.log10(h[0] / a), 20 * np.log10(h[1] / h[0]), 20 * np.log10(h[2] / h[0]), 100 * thd
+    g0, *_ = H(10, 1.0)
+    check("TB09", "overdrive DRIVE 0 (dry path), 1 V peak: gain", f"{g0:+.2f} dB (clean; cabinet low-pass only)", abs(g0) < 0.5)
+    g, h2, h3, thd = H(4, 0.1)
+    check("TB09", "DRIVE 1, single note (0.1 V): gain / H2 / H3 / THD", f"{g:+.1f} dB / {h2:.1f} / {h3:.1f} dBc / {thd:.1f} %",
+          abs(g) < 1 and -38 < h2 < -27 and h3 < -55)
+    g, h2, h3, thd = H(9, 0.3)
+    check("TB09", "DRIVE 1, medium (0.3 V): gain / H2 / H3 / THD", f"{g:+.1f} dB / {h2:.1f} / {h3:.1f} dBc / {thd:.1f} %",
+          h2 > h3 and 4 < thd < 12)
+    g, h2, h3, thd = H(14, 1.0)
+    check("TB09", "DRIVE 1, full chord (1 V): gain (compression) / H2 / H3 / THD", f"{g:+.1f} dB / {h2:.1f} / {h3:.1f} dBc / {thd:.1f} %",
+          g < -3 and 12 < thd < 35)
 
 
 def main():

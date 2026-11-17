@@ -103,13 +103,14 @@ PERC_A = 7.8             # V added to the bus at the trigger (PERC_DAC full scal
 PERC_TAU = 0.150         # s, fast decay, hard-wired
 VIB_DELAY = 0.300        # s after the first key press before the vibrato starts
 VIB_FADE = 0.200         # s fade-in of the vibrato depth
-# overdrive stage (one per master output): clipped-path gain (1k + 100k DRIVE^2)/4.7k,
-# 2 x 1N4148 / 1 x 1N4148 asymmetric, cabinet low-pass 4.86 kHz, clean gain 1
-OD_RG, OD_RF0, OD_RPOT = 4.7e3, 1e3, 100e3
-OD_NVT, OD_IS = 1.752 * 0.025852, 2.52e-9    # 1N4148 model: n * V_T, I_s
-OD_FC = 1 / (2 * math.pi * (2.2e3 * 10.5e3 / 12.7e3) * 18e-9)
-OD_K = 10.5 / 12.7
-OD_P = 3                 # smoothness of the resistor/diode transition (fitted to tb09)
+# overdrive stage (one per master output, revision 3b): two J201 common-source stages
+# ("triode-like"), DRIVE = dual-gang pot: JFET input level gw = OD_GMAX * 10^(-OD_RANGE (1-DRIVE))
+# and a linear dry/wet crossfade; JFET path scaled by 1/(OD_GMAX * OD_GAIN); cabinet = 2nd-order
+# Sallen-Key low-pass (OD_CAB_R, OD_CAB_C1, OD_CAB_C2) = 3.5 kHz Butterworth.
+OD_GMAX = 0.08
+OD_RANGE = 0.5
+OD_GAIN = 172.0          # small-signal gain of the two JFET stages at 1 kHz (LTspice)
+OD_CAB_R, OD_CAB_C1, OD_CAB_C2 = 10e3, 6.8e-9, 3.3e-9
 
 # ------------------------------------------------------------- circuit values
 RFSUM = 4.7e3            # master summer feedback (R4)

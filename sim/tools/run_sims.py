@@ -10,7 +10,9 @@
   (ltraw.open_run).
 * Resume: a segment whose log reports "Total elapsed" and whose .state file exists
   is done and is skipped, so after an interruption (crash, reboot, killed job) the
-  same command continues at the first unfinished segment.
+  same command continues at the first unfinished segment. A saved state only fits
+  an unchanged circuit: if the netlist or an included library changed (fingerprint
+  in <name>.fingerprint), the old segments are discarded and the run starts over.
 * Memory guard: at most --jobs runs at once; a new segment starts only if at least
   --start-gb of physical RAM is free; if free RAM falls below --floor-gb, the most
   recently started run is killed and requeued (it resumes at the same segment).
@@ -64,6 +66,17 @@ def done(log_path: Path, state: Path | None) -> bool:
     return b"Total elapsed" in log_path.read_bytes().replace(b"\x00", b"")
 
 
+def fingerprint(cir: Path) -> str:
+    """Hash of the netlist and every file it includes: saved states only fit an unchanged circuit."""
+    import hashlib
+    h = hashlib.sha1(cir.read_bytes())
+    for m in re.finditer(r"^\.(?:include|inc|lib)\s+(\S+)", cir.read_text(encoding="latin-1"), flags=re.M | re.I):
+        f = (cir.parent / m.group(1)).resolve()
+        if f.exists():
+            h.update(f.read_bytes())
+    return h.hexdigest()
+
+
 def plan(cir: Path, seg_len: float):
     """List of (segment netlist, its log, its state file) in order; writes the segment netlists."""
     text = cir.read_text(encoding="latin-1")
@@ -103,6 +116,12 @@ def main():
     queue = []
     for c in a.netlists:
         cir = Path(c).resolve()
+        fp, fpf = fingerprint(cir), cir.with_suffix(".fingerprint")
+        if fpf.exists() and fpf.read_text() != fp:
+            for old in cir.parent.glob(cir.stem + ".seg*"):
+                old.unlink()
+            log(f"{cir.name}: netlist or library changed since the saved states -> starting over")
+        fpf.write_text(fp)
         segs = plan(cir, a.segment)
         todo = [s for s in segs if not done(s[1], s[2])]
         if not todo:
