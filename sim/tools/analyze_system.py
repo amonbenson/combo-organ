@@ -1,0 +1,178 @@
+"""Checks of full-system runs (sim/ltspice/system/*.raw).
+
+    python sim/tools/analyze_system.py            # all scenarios with a .raw
+    python sim/tools/analyze_system.py sys01_each_key
+
+Methods
+  * Mapping: a tone is "keyed" when its tone node L rises above 2.6 V (it
+    then sits at V_REF + one diode drop while the raw square is high; an
+    idle tone node stays below ~1 V). For every key the set of keyed tones
+    must equal {key + footage offset}.
+  * Levels: least-squares fit of the expected tones (fundamental and odd
+    harmonics 3..9) on each card output; reported in dB relative to one
+    crosspoint at full drawbar (fundamental of a 1.5k * 134 uA square).
+Writes sim/results/system_results.md
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from ltraw import RawRead, resample  # noqa: E402
+from gen_organ import FOOTAGES, FOOT_LABEL, CARDS, crosspoints, midi_freq, midi_name  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+SYS = ROOT / "sim" / "ltspice" / "system"
+RES = ROOT / "sim" / "results"
+REF = 4 / np.pi * 0.5 * 1.5e3 * 134e-6     # V, fundamental of one full crosspoint
+XPS = crosspoints()
+USED = sorted({(x["card"], x["i"]) for x in XPS})
+
+rows: list[tuple[str, str, str, bool]] = []
+
+
+def check(sc, what, value, ok):
+    rows.append((sc, what, value, bool(ok)))
+    print(f"{'PASS' if ok else 'FAIL'}  {sc}: {what}: {value}")
+
+
+def db(x):
+    return 20 * np.log10(np.maximum(np.asarray(x, float), 1e-15) / REF)
+
+
+def lsq_levels(t, y, t0, t1, tones, harmonics=(1, 3, 5, 7, 9), fs=48e3):
+    """Amplitude of each harmonic of each tone (dict tone -> {h: amp})."""
+    tu, yu = resample(t, y, fs, t0, t1)
+    cols = [np.ones_like(tu), tu - tu.mean()]
+    idx = []
+    for m in tones:
+        for h in harmonics:
+            f = h * midi_freq(m)
+            if f > fs / 2.2:
+                continue
+            cols += [np.cos(2 * np.pi * f * tu), np.sin(2 * np.pi * f * tu)]
+            idx.append((m, h))
+    A = np.stack(cols, axis=1)
+    c, *_ = np.linalg.lstsq(A, yu, rcond=None)
+    out = {m: {} for m in tones}
+    for k, (m, h) in enumerate(idx):
+        out[m][h] = float(np.hypot(c[2 + 2 * k], c[3 + 2 * k]))
+    resid = yu - A @ c
+    return out, float(np.sqrt(np.mean(resid ** 2)))
+
+
+def expected_tones(key, drawbars):
+    return {key + o: f for f, o in FOOTAGES if drawbars.get(f, 0) > 0.25}
+
+
+# ----------------------------------------------------------------- sys01
+def sys01(r, sc):
+    t = r["time"]
+    full = sc["drawbars"][0][1]
+    bad_map, lv_all, sin_h3, worst_idle = [], [], [], []
+    for k, t_on, t_off in sc["notes"]:
+        w = (t > t_on + 0.010) & (t < t_off)
+        keyed = {12 * (n + 1) + i for n, i in USED if r[f"V(XOCT{n}:L{i})"][w].max() > 2.6}
+        exp = expected_tones(k, full)
+        if keyed != set(exp):
+            bad_map.append((midi_name(k), sorted(map(midi_name, keyed)), sorted(map(midi_name, exp))))
+        idle_max = max(r[f"V(XOCT{n}:L{i})"][w].max() for n, i in USED if 12 * (n + 1) + i not in exp)
+        worst_idle.append(idle_max)
+        for n in CARDS:
+            mine = sorted(m for m in exp if m // 12 - 1 == n)
+            if not mine:
+                continue
+            lv, _ = lsq_levels(t, r[f"V(SQ{n})"], t_on + 0.010, t_off, mine)
+            lv_all += [db(lv[m][1]) for m in mine]
+            sl, _ = lsq_levels(t, r[f"V(SN{n})"], t_on + 0.010, t_off, mine)
+            sin_h3 += [20 * np.log10(sl[m][3] / sl[m][1]) for m in mine if 3 in sl[m]]
+    check(sc["name"], "key -> tone mapping for all 25 keys (6 tones each, Section 6 / 9)",
+          "all correct" if not bad_map else f"wrong: {bad_map}", not bad_map)
+    check(sc["name"], "highest idle tone node while a key is held", f"{max(worst_idle):.2f} V (keyed > 2.6 V)", max(worst_idle) < 1.5)
+    check(sc["name"], "level of every keyed tone on its card square output (150 crosspoints)",
+          f"{min(lv_all):+.2f} .. {max(lv_all):+.2f} dB re one crosspoint", min(lv_all) > -1.0 and max(lv_all) < 0.5)
+    check(sc["name"], "3rd harmonic on the card sine outputs (all keyed tones)",
+          f"{min(sin_h3):.1f} .. {max(sin_h3):.1f} dBc (filter alone: <= -31 dBc)", max(sin_h3) < -29)
+
+
+# ----------------------------------------------------------------- sys02
+def sys02(r, sc):
+    t = r["time"]
+    # idle floor: all tones on all card outputs, window 5..30 ms
+    idle = []
+    for n in CARDS:
+        tones = [12 * (n + 1) + i for i in range(12) if (n, i) in USED]
+        lv, rms = lsq_levels(t, r[f"V(SQ{n})"], 0.005, 0.030, tones, harmonics=(1,))
+        idle.append(max(db(lv[m][1]) for m in tones))
+    out_rms = np.sqrt(np.mean(resample(t, r["V(OUTSQ)"], 48e3, 0.005, 0.030)[1] ** 2))
+    check(sc["name"], "idle (no key): strongest tone on any card output", f"{max(idle):.1f} dB re one crosspoint", max(idle) < -70)
+    check(sc["name"], "idle (no key): master square output rms", f"{out_rms*1e6:.1f} uV", out_rms < 1e-3)
+    # summing: C4 + C5 together -> C5 (card 5) and C6 (card 6) are fed twice
+    lv5, _ = lsq_levels(t, r["V(SQ5)"], 0.045, 0.080, [72, 79])
+    lv6, _ = lsq_levels(t, r["V(SQ6)"], 0.045, 0.080, [84, 88, 91, 96])
+    s5, s6 = db(lv5[72][1]), db(lv6[84][1])
+    check(sc["name"], "two crosspoints on one tone (C4 4' + C5 8' -> C5; C4 2' + C5 4' -> C6)",
+          f"C5 {s5:+.2f} dB, C6 {s6:+.2f} dB (expected +6.02)", abs(s5 - 6.02) < 0.5 and abs(s6 - 6.02) < 0.5)
+    # full polyphony: all 25 keys, all drawbars full
+    w = (t > 0.110) & (t < 0.160)
+    lo = {n: r[f"V(SQ{n})"][w].min() for n in CARDS}
+    check(sc["name"], "all 25 keys + all drawbars: lowest card square output",
+          ", ".join(f"card {n}: {v:.2f} V" for n, v in lo.items()) + " (TL074 limit about -10.5 V)", min(lo.values()) > -9.5)
+    dbv = r["V(DB8)"][w].min()
+    check(sc["name"], "drawbar bus 8' while all keys pressed", f"{dbv:.2f} V", dbv > 9.5)
+    oq = r["V(OUTSQ)"][(t > 0.1) & (t < 0.22)]
+    check(sc["name"], "master square output swing, full organ", f"{oq.min():.2f} .. {oq.max():.2f} V", oq.min() > -10 and oq.max() < 10)
+    # after release everything silent again
+    post = []
+    for n in CARDS:
+        tones = [12 * (n + 1) + i for i in range(12) if (n, i) in USED]
+        lv, _ = lsq_levels(t, r[f"V(SQ{n})"], 0.195, 0.220, tones, harmonics=(1,))
+        post.append(max(db(lv[m][1]) for m in tones))
+    check(sc["name"], "35 ms after releasing all keys: strongest tone", f"{max(post):.1f} dB", max(post) < -60)
+
+
+# ----------------------------------------------------------------- sys03
+def sys03(r, sc):
+    t = r["time"]
+    vals = []
+    for k in range(11):
+        t0, t1 = 0.025 * k + 0.008, 0.025 * (k + 1)
+        if k == 0:
+            t0 = 0.012
+        lv, _ = lsq_levels(t, r["V(SQ4)"], t0, t1, [60])
+        vals.append(db(lv[60][1]))
+    txt = ", ".join(f"{0.1*k:.1f}: {v:+.1f}" for k, v in enumerate(vals))
+    check(sc["name"], "8' level vs drawbar position (dB re one full crosspoint)", txt,
+          vals[0] < -60 and vals[1] < -40 and abs(vals[10]) < 0.6 and all(np.diff(vals[2:]) > 0))
+
+
+def main():
+    names = sys.argv[1:] or [p.stem for p in sorted(SYS.glob("*.raw")) if not p.stem.endswith(".op")]
+    fns = {"sys01_each_key": sys01, "sys02_poly": sys02, "sys03_drawbar_law": sys03}
+    for nm in names:
+        if nm not in fns or not (SYS / f"{nm}.raw").exists():
+            continue
+        sc = json.loads((SYS / f"{nm}.json").read_text())
+        fns[nm](RawRead(str(SYS / f"{nm}.raw")), sc)
+    RES.mkdir(exist_ok=True)
+    old = {}
+    p = RES / "system_results.json"
+    if p.exists():
+        old = {tuple(x[:2]): x for x in json.loads(p.read_text())}
+    for x in rows:
+        old[tuple(x[:2])] = list(x)
+    allrows = sorted(old.values(), key=lambda x: x[0])
+    p.write_text(json.dumps(allrows, indent=1))
+    out = ["# Full-system verification (LTspice)", "", "Generated by `sim/tools/analyze_system.py`.", "",
+           "| Scenario | Check | Result | Status |", "| --- | --- | --- | --- |"]
+    out += [f"| {a} | {b} | {c} | {'PASS' if d else 'FAIL'} |" for a, b, c, d in allrows]
+    (RES / "system_results.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+    sys.exit(0 if all(x[3] for x in allrows) else 1)
+
+
+if __name__ == "__main__":
+    main()

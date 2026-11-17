@@ -1,0 +1,28 @@
+* TB06 - TOS output (C9 = 8372.02 Hz, 0/12 V) and six CD4013 dividers
+* (octaves 8 ... 3). The octave-3 output additionally sinks the tone
+* current of 5 pressed crosspoints at full drawbar through its chopper
+* (worst case per divider output, Section 4).
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+VP VP 0 12
+VN VN 0 -12
+Vref VREF 0 2.45
+Vdb DB 0 10
+Vkey KEY 0 9.7
+VT C9 0 PULSE(0 12 0 40n 40n {0.5/8372.018-40n} {1/8372.018})
+XD8 C9 C8 DIVIDER
+XD7 C8 C7 DIVIDER
+XD6 C7 C6 DIVIDER
+XD5 C6 C5 DIVIDER
+XD4 C5 C4 DIVIDER
+XD3 C4 C3 DIVIDER
+XC1 DB KEY L CROSSPOINT
+XC2 DB KEY L CROSSPOINT
+XC3 DB KEY L CROSSPOINT
+XC4 DB KEY L CROSSPOINT
+XC5 DB KEY L CROSSPOINT
+XH L C3 MIX CHOPPER CL=220p
+XMX MIX VREF OUT VP VN MIXER
+.tran 0 60m 0 1u
+.save V(C9) V(C8) V(C7) V(C6) V(C5) V(C4) V(C3) V(OUT) V(L)
+.end

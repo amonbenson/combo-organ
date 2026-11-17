@@ -1,0 +1,38 @@
+* TB02b - tone-node capacitor study (both keys pressed 20..60 ms)
+* Two tones on one mixer: tone A (C5, 523.25 Hz) has one crosspoint on
+* key line KA; tone B (E8, 5274 Hz, highest tone in the organ) has one
+* crosspoint on key line KB that is never pressed. Raw squares are 0/12 V
+* with 300 ohm source resistance (CD4013 output).
+* Key A: pressed 20 ms, released 60 ms (ideal key buffer + 100R/100u).
+* Checks: keyed level, idle leakage of A and B (diode capacitance feeds
+* the 12 V edges into the tone node), envelope.
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.param FA=523.25 FB=5274.04 CL=0 VD=10
+VP VP 0 12
+VN VN 0 -12
+Vref VREF 0 2.45
+Vdb DB 0 {VD}
+* key buffers (ideal) + envelope RC
+VKA KAB 0 PWL(0 -2 20m -2 20.001m 10.5 60m 10.5 60.001m -2)
+RKA KAB KA 100
+CKA KA 0 100u IC=-2
+VKB KBB 0 PWL(0 -2 20m -2 20.001m 10.5 60m 10.5 60.001m -2)
+RKB KBB KB 100
+CKB KB 0 100u IC=-2
+* raw squares
+VSA SQAi 0 PULSE(0 12 0 40n 40n {0.5/FA-40n} {1/FA})
+RSA SQAi SQA 300
+VSB SQBi 0 PULSE(0 12 0 40n 40n {0.5/FB-40n} {1/FB})
+RSB SQBi SQB 300
+* crosspoints and choppers
+XCA DB KA LA CROSSPOINT
+XCB DB KB LB CROSSPOINT
+XHA LA SQA MIX CHOPPER CL={CL}
+XHB LB SQB MIX CHOPPER CL={CL}
+XMX MIX VREF OUT VP VN MIXER
+.tran 0 100m 0 1u uic
+.step param CL list 0 47p 100p 220p 470p
+.step param VD list 4 10
+.save V(OUT) V(KA) V(LA) V(LB) I(VKA)
+.end

@@ -1,0 +1,32 @@
+* TB05b - Monte-Carlo of the card-3 and card-8 sine filters
+* 1 % resistors, 2 % capacitors (uniform), 200 runs
+.include ../lib/organ_models.lib
+.param tr=0.01 tc=0.02
+VP VP 0 12
+VN VN 0 -12
+V3 IN3 0 DC 2.45 AC 1
+R31 IN3 N31 {mc(15.8k,tr)}
+R32 N31 P31 {mc(15.8k,tr)}
+C31 N31 M3 {mc(270n,tc)}
+C32 P31 0 {mc(5.6n,tc)}
+X31 P31 M3 VP VN M3 TL07X
+R33 M3 N32 {mc(15.4k,tr)}
+R34 N32 P32 {mc(15.4k,tr)}
+C33 N32 SIN3 {mc(120n,tc)}
+C34 P32 0 {mc(47n,tc)}
+X32 P32 SIN3 VP VN SIN3 TL07X
+V8 IN8 0 DC 2.45 AC 1
+R81 IN8 N81 {mc(14.3k,tr)}
+R82 N81 P81 {mc(14.3k,tr)}
+C81 N81 M8 {mc(15n,tc)}
+C82 P81 0 {mc(270p,tc)}
+X81 P81 M8 VP VN M8 TL07X
+R83 M8 N82 {mc(15.4k,tr)}
+R84 N82 P82 {mc(15.4k,tr)}
+C83 N82 SIN8 {mc(5.6n,tc)}
+C84 P82 0 {mc(2.2n,tc)}
+X82 P82 SIN8 VP VN SIN8 TL07X
+.step param run 1 200 1
+.ac dec 200 50 50k
+.save V(SIN3) V(SIN8)
+.end

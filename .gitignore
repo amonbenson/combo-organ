@@ -1,0 +1,16 @@
+# LTspice outputs (regenerate by running the simulations)
+*.raw
+*.log
+*.op.raw
+*.fft
+*.db
+*.plt.bak
+*.asc.bak
+sim/ltspice/**/*.net
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Scratch
+sim/results/tmp/
+*.result.json

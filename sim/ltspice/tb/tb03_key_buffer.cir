@@ -1,0 +1,53 @@
+* TB03 - Key buffer (TL074 follower) + envelope RC with full load
+* One key line loaded by 6 crosspoints (all footages, all drawbars full,
+* 10 V). Each crosspoint feeds its own tone node + chopper; all choppers
+* go to one mixer. Raw squares: 6 different tones, 0/12 V.
+* Key contact closes at 20 ms, opens at 120 ms.
+* Variant 0: design-document key buffer (100R / 100u after the TL074)
+* Variant 1: revised key buffer (3.3k contact R, 1u at the TL074 input)
+* The key contact bounces for 2 ms on press and release.
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.param V=1
+VP VP 0 12
+VN VN 0 -12
+Vref VREF 0 2.45
+Vdb DB 0 10
+VG GATE 0 PWL(0 0 20m 0 20.01m 1 20.3m 1 20.31m 0 20.6m 0 20.61m 1 21.2m 1 21.21m 0 21.4m 0 21.41m 1
++ 120m 1 120.01m 0 120.3m 0 120.31m 1 120.5m 1 120.51m 0 121m 0 121.01m 1 121.2m 1 121.21m 0)
+XKB GATE KEYD VP VN 0 KEY_BUFFER_DOC
+XKN GATE KEYN VP VN KEY_BUFFER
+RSEL0 KEYD KEY {if(V==0,1m,1T)}
+RSEL1 KEYN KEY {if(V==1,1m,1T)}
+* six tones (as for key C4: C3, C4, C5, G5, C6, E6)
+VS1 S1i 0 PULSE(0 12 0 40n 40n {0.5/130.81-40n} {1/130.81})
+VS2 S2i 0 PULSE(0 12 0 40n 40n {0.5/261.63-40n} {1/261.63})
+VS3 S3i 0 PULSE(0 12 0 40n 40n {0.5/523.25-40n} {1/523.25})
+VS4 S4i 0 PULSE(0 12 0 40n 40n {0.5/783.99-40n} {1/783.99})
+VS5 S5i 0 PULSE(0 12 0 40n 40n {0.5/1046.5-40n} {1/1046.5})
+VS6 S6i 0 PULSE(0 12 0 40n 40n {0.5/1318.5-40n} {1/1318.5})
+RS1 S1i S1 300
+RS2 S2i S2 300
+RS3 S3i S3 300
+RS4 S4i S4 300
+RS5 S5i S5 300
+RS6 S6i S6 300
+XC1 DB KEY L1 CROSSPOINT
+XC2 DB KEY L2 CROSSPOINT
+XC3 DB KEY L3 CROSSPOINT
+XC4 DB KEY L4 CROSSPOINT
+XC5 DB KEY L5 CROSSPOINT
+XC6 DB KEY L6 CROSSPOINT
+XH1 L1 S1 MIX CHOPPER CL=220p
+XH2 L2 S2 MIX CHOPPER CL=220p
+XH3 L3 S3 MIX CHOPPER CL=220p
+XH4 L4 S4 MIX CHOPPER CL=220p
+XH5 L5 S5 MIX CHOPPER CL=220p
+XH6 L6 S6 MIX CHOPPER CL=220p
+XMX MIX VREF OUT VP VN MIXER
+* sum of tone currents seen by the mixer (= (VREF-OUT)/RF incl. CF) is
+* measured directly as the current through all output diodes
+.tran 0 200m 0 2u
+.step param V list 0 1
+.save V(KEY) V(OUT) I(RSEL0) I(RSEL1) V(XKB:IN) V(XKN:IN) V(GATE)
+.end

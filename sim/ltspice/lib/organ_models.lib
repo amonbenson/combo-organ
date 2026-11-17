@@ -1,0 +1,31 @@
+* =====================================================================
+* DIY Divider Organ - device models
+* ---------------------------------------------------------------------
+* LTspice ships no TL074 / NE5532 / CD4013 models. The op-amps are built
+* from LTspice's documented "UniversalOpAmp2" level2 macromodel (single
+* pole, slew-rate limit, output voltage headroom and output current
+* limit). Parameters are datasheet typicals at +/-12 V supply.
+* =====================================================================
+
+* 1N4148 (identical to LTspice standard.dio entry, kept here so the
+* project does not depend on the user's library state)
+.model 1N4148 D(Is=2.52n Rs=.568 N=1.752 Cjo=4p M=.4 tt=20n Iave=200m Vpk=75 mfg=OnSemi type=silicon)
+
+* --- TL07x (TL074 section) -------------------------------------------
+* GBW 3 MHz, SR 13 V/us, Avol 200k (106 dB), output swing ~ rail-1.5 V,
+* short-circuit current ~26 mA (TI datasheet, typ.)
+.subckt TL07X inp inn vp vn out
+X1 inp inn vp vn out level2 Avol=200k GBW=3Meg Slew=13Meg Ilimit=26m Rail=1.5 Vos=0 Rin=1T
+.ends TL07X
+
+* --- NE5532 (one section) -------------------------------------------
+* GBW 10 MHz, SR 9 V/us, Avol 100k, swing ~ rail-2 V (typ. at 2k load,
+* worse at heavy load), short-circuit current ~38 mA
+.subckt NE5532 inp inn vp vn out
+X1 inp inn vp vn out level2 Avol=100k GBW=10Meg Slew=9Meg Ilimit=38m Rail=2 Vos=0 Rin=300k
+.ends NE5532
+
+* Key contact (ideal switch closed while control > 0.5 V)
+.model SWKEY SW(Ron=0.05 Roff=1G Vt=0.5 Vh=0.1)
+
+.lib UniversalOpAmp2.lib

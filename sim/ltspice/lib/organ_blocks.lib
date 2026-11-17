@@ -1,0 +1,145 @@
+* =====================================================================
+* DIY Divider Organ - building blocks (hand-written subcircuits)
+* ---------------------------------------------------------------------
+* Node naming follows the design document (Section 2):
+*   DB  drawbar bus      KEY key line        L  tone node
+*   SQ  raw square       MIX mixer input     VREF reference voltage
+* Supplies: VP = +12 V, VN = -12 V, node 0 = GND (AGND and DGND joined)
+* Requires organ_models.lib
+* =====================================================================
+
+* ---------------------------------------------------------------------
+* Crosspoint (Section 4): DB -> R_A -> Y -> R_B -> D_F -> L,  D_C: Y -> KEY
+* ---------------------------------------------------------------------
+.subckt CROSSPOINT DB KEY L params: RA=22k RB=27k
+RA DB Y {RA}
+DC Y KEY 1N4148
+RB Y F {RB}
+DF F L 1N4148
+.ends CROSSPOINT
+
+* ---------------------------------------------------------------------
+* Chopper (Section 4): D_S: L -> SQ,  D_O: L -> MIX
+* CL is an optional tone-node capacitor to GND (0 = not fitted)
+* ---------------------------------------------------------------------
+.subckt CHOPPER L SQ MIX params: CL=0
+DS L SQ 1N4148
+DO L MIX 1N4148
+CL L 0 {max(CL,1e-18)}
+.ends CHOPPER
+
+* ---------------------------------------------------------------------
+* Key buffer + envelope RC (key card) - REVISED (see sim/README.md)
+* The envelope RC sits at the buffer INPUT; the TL074 drives the key
+* line directly. Attack: contact resistor RC || 16.7k times CE.
+* Release: 16.7k (100k || 20k) times CE. CE is a non-polar film cap.
+* Released: -2.0 V. Pressed: (12*16.7k - 2*RC)/(16.7k+RC), 9.7 V @3.3k.
+* GATE: 0 V = key released, 1 V = key contact closed (simulation input)
+* ---------------------------------------------------------------------
+.subckt KEY_BUFFER GATE KEY VP VN params: RC=3.3k CE=1u
+R1 IN VN 100k
+R2 IN 0 20k
+S1 VP C GATE 0 SWKEY
+R3 C IN {RC}
+CE IN 0 {CE}
+X1 IN KEY VP VN KEY TL07X
+.ends KEY_BUFFER
+
+* ---------------------------------------------------------------------
+* Key buffer + envelope RC as in the design document, Section 5
+* (kept for comparison; TL074 output current limit dominates)
+* Input node: 100k to -12 V, 20k to GND (-2.0 V); contact: 1k to +12 V.
+* Envelope: RS in series, CE from key line to CREF.
+* ---------------------------------------------------------------------
+.subckt KEY_BUFFER_DOC GATE KEY VP VN CREF params: RS=100 CE=100u
+R1 IN VN 100k
+R2 IN 0 20k
+S1 VP C GATE 0 SWKEY
+R3 C IN 1k
+X1 IN BUF VP VN BUF TL07X
+RS BUF KEY {RS}
+CE KEY CREF {CE}
+.ends KEY_BUFFER
+
+* ---------------------------------------------------------------------
+* Drawbar (master card, Section 5)
+* +12 V -> 2.4k -> 10k linear pot -> 2.4k -> GND, NE5532 follower.
+* POS = 0 (off end) ... 1 (full)
+* ---------------------------------------------------------------------
+.subckt DRAWBAR DB VP VN params: POS=1
+R1 VP T 2.4k
+RT T W {10k*(1-POS)+1m}
+RB W B {10k*POS+1m}
+R2 B 0 2.4k
+X1 W DB VP VN DB NE5532
+.ends DRAWBAR
+
+* Drawbar driven by an external control voltage (for time-varying
+* registrations in the audio demos): DB follows VSET (NE5532 follower)
+.subckt DRAWBAR_CV VSET DB VP VN
+X1 VSET DB VP VN DB NE5532
+.ends DRAWBAR_CV
+
+* ---------------------------------------------------------------------
+* Reference voltage V_REF (master card): 39k/10k from +12 V, 10u, follower
+* ---------------------------------------------------------------------
+.subckt VREF_GEN VREF VP VN
+R1 VP N 39k
+R2 N 0 10k
+C1 N 0 10u
+X1 N VREF VP VN VREF TL07X
+.ends VREF_GEN
+
+* ---------------------------------------------------------------------
+* Mixer (octave card): transimpedance amp, non-inverting input at VREF
+* OUT = VREF - RF * sum(tone currents)
+* ---------------------------------------------------------------------
+.subckt MIXER MIX VREF OUT VP VN params: RF=1.5k CF=4.7n
+X1 VREF MIX VP VN OUT TL07X
+RF MIX OUT {RF}
+CF MIX OUT {CF}
+.ends MIXER
+
+* ---------------------------------------------------------------------
+* Unity-gain Sallen-Key low-pass stage (equal R)
+* IN -> R -> N -> R -> P ; C1: N -> OUT ; C2: P -> GND ; follower
+* ---------------------------------------------------------------------
+.subckt SK_LP IN OUT VP VN params: R=10k C1=10n C2=1n
+R1 IN N {R}
+R2 N P {R}
+C1 N OUT {C1}
+C2 P 0 {C2}
+X1 P OUT VP VN OUT TL07X
+.ends SK_LP
+
+* 4th-order Chebyshev 1 dB low-pass = two SK_LP stages (Section 8 values)
+.subckt SINE_FILTER IN OUT VP VN params: R1=15.8k C11=270n C21=5.6n R2=15.4k C12=120n C22=47n
+XS1 IN M VP VN SK_LP R={R1} C1={C11} C2={C21}
+XS2 M OUT VP VN SK_LP R={R2} C1={C12} C2={C22}
+.ends SINE_FILTER
+
+* ---------------------------------------------------------------------
+* Divider: half of a CD4013 with /Q -> D (toggle), 12 V CMOS output.
+* Output resistance ~300 ohm (CD4013B @ VDD = 12 V, typ.)
+* ---------------------------------------------------------------------
+.subckt DIVIDER CLK Q params: ROUT=300
+A1 QB 0 CLK 0 0 QB Q0 0 DFLOP Vhigh=12 Vlow=0 Ref=6 Trise=40n Tfall=40n Td=100n
+RO Q0 Q {ROUT}
+.ends DIVIDER
+
+* ---------------------------------------------------------------------
+* Master output summer: inverting, non-inverting input at VREF,
+* 10k per input, 10k feedback; output 1u in series, 10k to GND
+* ---------------------------------------------------------------------
+.subckt SUMMER6 I1 I2 I3 I4 I5 I6 VREF OUT VP VN params: RI=10k RF=10k
+R1 I1 S {RI}
+R2 I2 S {RI}
+R3 I3 S {RI}
+R4 I4 S {RI}
+R5 I5 S {RI}
+R6 I6 S {RI}
+RF S SO {RF}
+X1 VREF S VP VN SO TL07X
+CO SO OUT 1u
+RL OUT 0 10k
+.ends SUMMER6

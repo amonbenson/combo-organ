@@ -1,0 +1,20 @@
+* TB05 - Sine filters of all six octave cards (Section 8 values), AC
+* Each filter is driven by its own AC source; output node SIN<n>.
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+VP VP 0 12
+VN VN 0 -12
+V3 IN3 0 DC 2.45 AC 1
+XF3 IN3 SIN3 VP VN SINE_FILTER R1=15.8k C11=270n C21=5.6n R2=15.4k C12=120n C22=47n
+V4 IN4 0 DC 2.45 AC 1
+XF4 IN4 SIN4 VP VN SINE_FILTER R1=15.4k C11=150n C21=2.7n R2=13.7k C12=68n C22=27n
+V5 IN5 0 DC 2.45 AC 1
+XF5 IN5 SIN5 VP VN SINE_FILTER R1=14.0k C11=82n C21=1.5n R2=16.2k C12=27n C22=12n
+V6 IN6 0 DC 2.45 AC 1
+XF6 IN6 SIN6 VP VN SINE_FILTER R1=16.2k C11=33n C21=680p R2=15.8k C12=15n C22=5.6n
+V7 IN7 0 DC 2.45 AC 1
+XF7 IN7 SIN7 VP VN SINE_FILTER R1=14.7k C11=18n C21=390p R2=14.0k C12=8.2n C22=3.3n
+V8 IN8 0 DC 2.45 AC 1
+XF8 IN8 SIN8 VP VN SINE_FILTER R1=14.3k C11=15n C21=270p R2=15.4k C12=5.6n C22=2.2n
+.ac dec 400 20 100k
+.end

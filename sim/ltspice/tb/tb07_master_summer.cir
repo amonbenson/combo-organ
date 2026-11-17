@@ -1,0 +1,13 @@
+* TB07 - Master summer (inverting, + input at V_REF) and output high-pass
+* AC: input 1 driven, inputs 2..6 at V_REF. Expect 0 dB in band and a
+* -3 dB corner at 1/(2 pi 10k 1u) = 15.9 Hz. DC: output at 0 V.
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+VP VP 0 12
+VN VN 0 -12
+XVR VREF VP VN VREF_GEN
+V1 I1 VREF DC 0 AC 1
+XS I1 VREF VREF VREF VREF VREF VREF OUT VP VN SUMMER6
+.ac dec 100 1 100k
+.save V(OUT) V(XS:SO)
+.end

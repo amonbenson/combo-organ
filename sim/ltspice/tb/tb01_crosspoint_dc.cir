@@ -1,0 +1,25 @@
+* TB01 - Crosspoint + chopper + mixer, DC transfer
+* Sweeps the drawbar voltage V_D 0..12 V for every combination of
+* key state (released -2 V / pressed +10.5 V) and raw-square level
+* (low 0 V / high 12 V). Measures the tone current into the mixer input
+* I(Vim) and the current into the raw square I(Vsq).
+* Expected (design doc, Section 4): I_T = 113 uA @10 V, 37 uA @6 V,
+* 0 @2 V (pressed, square high); 0 for released key or low square.
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.param VK=10.5 VSQ=12
+VP VP 0 12
+VN VN 0 -12
+Vref VREF 0 2.45
+Vdb DB 0 10
+Vkey KEY 0 {VK}
+Vsq SQ 0 {VSQ}
+XCP DB KEY L CROSSPOINT
+XCH L SQ MIXA CHOPPER
+Vim MIXA MIX 0
+XMX MIX VREF OUT VP VN MIXER
+.dc Vdb 0 12 0.05
+.step param VK list -2 10.5
+.step param VSQ list 0 12
+.save I(Vim) I(Vsq) I(Vdb) I(Vkey) V(L) V(XCP:Y) V(OUT)
+.end

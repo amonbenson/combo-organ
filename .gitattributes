@@ -1,0 +1,5 @@
+# LTspice schematics/symbols are Windows-1252 text: keep bytes untouched
+*.asc -text diff
+*.asy -text diff
+*.wav binary
+*.png binary

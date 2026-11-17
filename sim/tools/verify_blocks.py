@@ -1,0 +1,185 @@
+"""Run every block-level testbench (sim/ltspice/tb/*.cir) and check it.
+
+    python sim/tools/verify_blocks.py            # run LTspice + check
+    python sim/tools/verify_blocks.py --no-run   # only re-check existing .raw files
+
+Writes sim/results/block_results.md and exits non-zero on any FAIL.
+"""
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from ltraw import RawRead, tone_amplitude  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+TB = ROOT / "sim" / "ltspice" / "tb"
+RES = ROOT / "sim" / "results"
+LTSPICE = r"C:\Program Files\ADI\LTspice\LTspice.exe"
+
+rows: list[tuple[str, str, str, bool]] = []
+
+
+def check(tb, what, value, ok):
+    rows.append((tb, what, value, bool(ok)))
+
+
+def run(name):
+    subprocess.run([LTSPICE, "-b", f"{name}.cir"], cwd=TB, check=True)
+    log = (TB / f"{name}.log").read_bytes().replace(b"\x00", b"").decode("latin-1")
+    if "rror" in log and "Total elapsed" not in log:
+        raise RuntimeError(f"{name}: {log}")
+
+
+def raw(name):
+    return RawRead(str(TB / f"{name}.raw"))
+
+
+def tb01():
+    r = raw("tb01_crosspoint_dc")
+    x = r[r.names[0]]
+    st = r.steps()            # order: (VK,VSQ) = (-2,0) (10.5,0) (-2,12) (10.5,12)
+    at = lambda s, sig, v: r[sig][s][np.argmin(abs(x[s] - v))]
+    on = st[3]
+    i10, i6, i2 = (at(on, "I(Vim)", v) for v in (10, 6, 2))
+    check("TB01", "tone current, key pressed, square high, V_D = 10 V", f"{i10*1e6:.1f} uA (doc: 113 sim / 133 est.)", 110e-6 < i10 < 140e-6)
+    check("TB01", "tone current at V_D = 6 V", f"{i6*1e6:.1f} uA = {20*np.log10(i6/i10):.1f} dB", 30e-6 < i6 < 60e-6)
+    check("TB01", "tone current at V_D = 2 V (drawbar off)", f"{i2*1e9:.2f} nA", abs(i2) < 1e-9)
+    worst = max(abs(at(s, "I(Vim)", v)) for s in st[:3] for v in (2, 6, 10))
+    check("TB01", "mixer current, key released or square low", f"{worst*1e9:.2f} nA ({20*np.log10(worst/i10):.0f} dB)", worst < 10e-9)
+    ik = at(st[2], "I(Vkey)", 10)
+    check("TB01", "current a released key line sinks per crosspoint (V_D = 10 V)", f"{ik*1e3:.3f} mA (doc: 0.52)", 0.45e-3 < ik < 0.6e-3)
+
+
+def tb02():
+    r = raw("tb02_chopper_tran")
+    t, y = r["time"], r["V(out)"]
+    ref = tone_amplitude(t, y, 523.25, 40e-3, 60e-3)
+    check("TB02", "keyed tone A (C5) fundamental at mixer output", f"{ref*1e3:.1f} mV (one crosspoint, 0.2 V p-p square)", 0.11 < ref < 0.14)
+    lb = tone_amplitude(t, y, 5274.04, 5e-3, 20e-3)
+    check("TB02", "idle leakage of E8 WITHOUT tone-node capacitor (doc circuit)", f"{20*np.log10(lb/ref):.1f} dB re one crosspoint (informative)", True)
+    r = raw("tb02b_toneode_cap")
+    t, y = r["time"], r["V(out)"]
+    s = r.steps()             # CL list 0 47p 100p 220p 470p x VD 4 10
+    k220_4, k220_10, k0_10 = s[3], s[8], s[5]
+    ref10 = tone_amplitude(t[k0_10], y[k0_10], 523.25, 40e-3, 60e-3)
+    leak = tone_amplitude(t[k220_10], y[k220_10], 5274.04, 5e-3, 20e-3)
+    leak_a = tone_amplitude(t[k220_10], y[k220_10], 523.25, 5e-3, 20e-3)
+    check("TB02", "idle leakage of E8 with C_L = 220 pF", f"{20*np.log10(leak/ref10):.1f} dB", 20 * np.log10(leak / ref10) < -80)
+    check("TB02", "idle leakage of C5 with C_L = 220 pF", f"{20*np.log10(leak_a/ref10):.1f} dB", 20 * np.log10(leak_a / ref10) < -100)
+    a = tone_amplitude(t[k220_4], y[k220_4], 523.25, 40e-3, 60e-3)
+    b = tone_amplitude(t[k220_4], y[k220_4], 5274.04, 40e-3, 60e-3)
+    check("TB02", "E8 vs C5 level at V_D = 4 V with C_L = 220 pF (chopper loss)", f"{20*np.log10(b/a):+.2f} dB", 20 * np.log10(b / a) > -1.0)
+
+
+def tb03():
+    r = raw("tb03_key_buffer")
+    t = r["time"]
+    for s, name in zip(r.steps(), ["doc (100R/100u after buffer)", "revised (3.3k/1u at input)"]):
+        tt, k = t[s], r["V(key)"][s]
+        cr = lambda th, t0, up=True: (tt[(tt > t0) & ((k > th) if up else (k < th))][0] - t0) * 1e3
+        a0, a1, r0, r1 = cr(3.05, .02), cr(7.1, .02), cr(7.1, .12, False), cr(3.05, .12, False)
+        txt = f"tone starts {a0:.1f} ms, full {a1:.1f} ms after press; fades {r0:.1f}..{r1:.1f} ms after release"
+        if name.startswith("doc"):
+            check("TB03", f"envelope {name}", txt + " (TL074 in 26 mA current limit; informative)", True)
+        else:
+            check("TB03", f"envelope {name}", txt, a0 < 4 and a1 < 8 and 10 < r1 < 25)
+            i = r["I(RSEL1)"][s]
+            check("TB03", "revised key buffer output current", f"{i.max()*1e3:.2f} / {i.min()*1e3:.2f} mA", abs(i).max() < 10e-3)
+            check("TB03", "revised key line levels", f"released {k[tt < .019][-1]:.2f} V, pressed {k[(tt > .1) & (tt < .119)].mean():.2f} V",
+                  abs(k[tt < .019][-1] + 2) < 0.1 and k[(tt > .1) & (tt < .119)].mean() > 8.5)
+
+
+def tb04():
+    r = raw("tb04_drawbar_vref")
+    db, vr, ik = r["V(db)"], r["V(vref)"], r["I(vk)"]
+    check("TB04", "drawbar bus range (25 released keys, full load)", f"{db[0]:.2f} .. {db[10]:.2f} V (pot wiper {r['V(xdb:w)'][10]:.2f} V)", db[0] < 2.1 and db[10] > 9.5)
+    check("TB04", "drawbar bus sources (25 released crosspoints)", f"{ik[10]*1e3:.1f} mA", ik[10] < 15e-3)
+    check("TB04", "V_REF under load", f"{vr.min():.4f} .. {vr.max():.4f} V", 2.40 < vr.min() and vr.max() < 2.50)
+
+
+def tb05():
+    r = raw("tb05_sine_filter_ac")
+    f = np.real(r["frequency"])
+    for n in range(3, 9):
+        m = 20 * np.log10(abs(r[f"V(sin{n})"]))
+        tones = [440 * 2 ** ((12 * (n + 1) + i - 69) / 12) for i in range(12 if n < 8 else 5)]
+        g = lambda x: np.interp(x, f, m)
+        pb = [g(x) for x in tones]
+        h3 = max(g(3 * x) - g(x) - 9.54 for x in tones)
+        check("TB05", f"sine filter card {n}", f"passband ripple {max(pb)-min(pb):.2f} dB, worst 3rd harmonic {h3:.1f} dBc",
+              max(pb) - min(pb) < 1.6 and h3 < (-30 if n < 8 else -45))
+    r = raw("tb05b_sine_filter_mc")
+    f = np.real(r["frequency"])
+    idx = np.where(np.diff(f) < 0)[0] + 1
+    parts = np.split(np.arange(len(f)), idx)
+    for n in (3, 8):
+        tones = [440 * 2 ** ((12 * (n + 1) + i - 69) / 12) for i in range(12 if n < 8 else 5)]
+        h3s, rip = [], []
+        for p in parts:
+            m = 20 * np.log10(abs(r[f"V(sin{n})"][p]))
+            g = lambda x: np.interp(x, f[p], m)
+            pb = [g(x) for x in tones]
+            rip.append(max(pb) - min(pb))
+            h3s.append(max(g(3 * x) - g(x) - 9.54 for x in tones))
+        check("TB05", f"Monte-Carlo card {n} (1 % R, 2 % C, {len(parts)} runs)", f"ripple <= {max(rip):.2f} dB, 3rd harmonic <= {max(h3s):.1f} dBc",
+              max(rip) < 2 and max(h3s) < (-29 if n < 8 else -44))
+
+
+def tb06():
+    r = raw("tb06_divider_chain")
+    t = r["time"]
+    worst = 0
+    for n in range(8, 2, -1):
+        m = t > 20e-3
+        tt, vv = t[m], r[f"V(c{n})"][m]
+        up = tt[1:][(vv[1:] > 6) & (vv[:-1] <= 6)]
+        f = 1 / np.mean(np.diff(up))
+        worst = max(worst, abs(1200 * np.log2(f / (8372.018 / 2 ** (9 - n)))))
+    check("TB06", "divider chain C9 -> C3 frequency error", f"{worst:.4f} cent", worst < 0.01)
+    lo = np.percentile(r["V(c3)"][t > 20e-3], 1)
+    check("TB06", "divider output low level while sinking 5 crosspoints", f"{lo:.2f} V (must stay < 1 V)", lo < 1.0)
+
+
+def tb07():
+    r = raw("tb07_master_summer")
+    f = np.real(r["frequency"])
+    m = 20 * np.log10(abs(r["V(out)"]))
+    g1k = np.interp(1e3, f, m)
+    fc = f[np.argmin(abs(m - (g1k - 3)))]
+    check("TB07", "master summer gain per input (1 kHz / 20 kHz)", f"{g1k:+.2f} / {np.interp(2e4, f, m):+.2f} dB", abs(g1k) < 0.1)
+    check("TB07", "output high-pass corner", f"{fc:.1f} Hz", 14 < fc < 18)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--no-run", action="store_true")
+    a = ap.parse_args()
+    names = ["tb01_crosspoint_dc", "tb02_chopper_tran", "tb02b_toneode_cap", "tb03_key_buffer",
+             "tb04_drawbar_vref", "tb05_sine_filter_ac", "tb05b_sine_filter_mc", "tb06_divider_chain",
+             "tb07_master_summer"]
+    if not a.no_run:
+        for n in names:
+            print("running", n)
+            run(n)
+    for fn in (tb01, tb02, tb03, tb04, tb05, tb06, tb07):
+        fn()
+    RES.mkdir(exist_ok=True)
+    out = ["# Block-level verification (LTspice)", "",
+           "Generated by `sim/tools/verify_blocks.py`.", "",
+           "| Testbench | Check | Result | Status |", "| --- | --- | --- | --- |"]
+    for tb, what, val, ok in rows:
+        out.append(f"| {tb} | {what} | {val} | {'PASS' if ok else 'FAIL'} |")
+    (RES / "block_results.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+    for tb, what, val, ok in rows:
+        print(f"{'PASS' if ok else 'FAIL'}  {tb}  {what}: {val}")
+    sys.exit(0 if all(r[3] for r in rows) else 1)
+
+
+if __name__ == "__main__":
+    main()
