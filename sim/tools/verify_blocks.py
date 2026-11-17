@@ -16,6 +16,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from ltraw import RawRead, tone_amplitude  # noqa: E402
+from organ_spec import CARDS, TOP_CARD, TOS_OCT, pico_plan  # noqa: E402
+
+FA, FB = 261.626, 2637.02      # tb02: tone A = C4, tone B = E7 (highest tone of the organ)
 
 ROOT = Path(__file__).resolve().parents[2]
 TB = ROOT / "sim" / "ltspice" / "tb"
@@ -59,22 +62,22 @@ def tb01():
 def tb02():
     r = raw("tb02_chopper_tran")
     t, y = r["time"], r["V(out)"]
-    ref = tone_amplitude(t, y, 523.25, 40e-3, 60e-3)
-    check("TB02", "keyed tone A (C5) fundamental at mixer output", f"{ref*1e3:.1f} mV (one crosspoint, 0.2 V p-p square)", 0.11 < ref < 0.14)
-    lb = tone_amplitude(t, y, 5274.04, 5e-3, 20e-3)
-    check("TB02", "idle leakage of E8 WITHOUT tone-node capacitor (doc circuit)", f"{20*np.log10(lb/ref):.1f} dB re one crosspoint (informative)", True)
+    ref = tone_amplitude(t, y, FA, 40e-3, 60e-3)
+    check("TB02", "keyed tone A (C4) fundamental at mixer output", f"{ref*1e3:.1f} mV (one crosspoint, 0.2 V p-p square)", 0.11 < ref < 0.14)
+    lb = tone_amplitude(t, y, FB, 5e-3, 20e-3)
+    check("TB02", "idle leakage of E7 WITHOUT tone-node capacitor (doc circuit)", f"{20*np.log10(lb/ref):.1f} dB re one crosspoint (informative)", True)
     r = raw("tb02b_toneode_cap")
     t, y = r["time"], r["V(out)"]
     s = r.steps()             # CL list 0 47p 100p 220p 470p x VD 4 10
     k220_4, k220_10, k0_10 = s[3], s[8], s[5]
-    ref10 = tone_amplitude(t[k0_10], y[k0_10], 523.25, 40e-3, 60e-3)
-    leak = tone_amplitude(t[k220_10], y[k220_10], 5274.04, 5e-3, 20e-3)
-    leak_a = tone_amplitude(t[k220_10], y[k220_10], 523.25, 5e-3, 20e-3)
-    check("TB02", "idle leakage of E8 with C_L = 220 pF", f"{20*np.log10(leak/ref10):.1f} dB", 20 * np.log10(leak / ref10) < -80)
-    check("TB02", "idle leakage of C5 with C_L = 220 pF", f"{20*np.log10(leak_a/ref10):.1f} dB", 20 * np.log10(leak_a / ref10) < -100)
-    a = tone_amplitude(t[k220_4], y[k220_4], 523.25, 40e-3, 60e-3)
-    b = tone_amplitude(t[k220_4], y[k220_4], 5274.04, 40e-3, 60e-3)
-    check("TB02", "E8 vs C5 level at V_D = 4 V with C_L = 220 pF (chopper loss)", f"{20*np.log10(b/a):+.2f} dB", 20 * np.log10(b / a) > -1.0)
+    ref10 = tone_amplitude(t[k0_10], y[k0_10], FA, 40e-3, 60e-3)
+    leak = tone_amplitude(t[k220_10], y[k220_10], FB, 5e-3, 20e-3)
+    leak_a = tone_amplitude(t[k220_10], y[k220_10], FA, 5e-3, 20e-3)
+    check("TB02", "idle leakage of E7 with C_L = 220 pF", f"{20*np.log10(leak/ref10):.1f} dB", 20 * np.log10(leak / ref10) < -80)
+    check("TB02", "idle leakage of C4 with C_L = 220 pF", f"{20*np.log10(leak_a/ref10):.1f} dB", 20 * np.log10(leak_a / ref10) < -100)
+    a = tone_amplitude(t[k220_4], y[k220_4], FA, 40e-3, 60e-3)
+    b = tone_amplitude(t[k220_4], y[k220_4], FB, 40e-3, 60e-3)
+    check("TB02", "E7 vs C4 level at V_D = 4 V with C_L = 220 pF (chopper loss)", f"{20*np.log10(b/a):+.2f} dB", 20 * np.log10(b / a) > -1.0)
 
 
 def tb03():
@@ -106,20 +109,20 @@ def tb04():
 def tb05():
     r = raw("tb05_sine_filter_ac")
     f = np.real(r["frequency"])
-    for n in range(3, 9):
+    for n in CARDS:
         m = 20 * np.log10(abs(r[f"V(sin{n})"]))
-        tones = [440 * 2 ** ((12 * (n + 1) + i - 69) / 12) for i in range(12 if n < 8 else 5)]
+        tones = [440 * 2 ** ((12 * (n + 1) + i - 69) / 12) for i in range(12 if n < TOP_CARD else 5)]
         g = lambda x: np.interp(x, f, m)
         pb = [g(x) for x in tones]
         h3 = max(g(3 * x) - g(x) - 9.54 for x in tones)
         check("TB05", f"sine filter card {n}", f"passband ripple {max(pb)-min(pb):.2f} dB, worst 3rd harmonic {h3:.1f} dBc",
-              max(pb) - min(pb) < 1.6 and h3 < (-30 if n < 8 else -45))
+              max(pb) - min(pb) < 1.6 and h3 < (-30 if n < TOP_CARD else -45))
     r = raw("tb05b_sine_filter_mc")
     f = np.real(r["frequency"])
     idx = np.where(np.diff(f) < 0)[0] + 1
     parts = np.split(np.arange(len(f)), idx)
-    for n in (3, 8):
-        tones = [440 * 2 ** ((12 * (n + 1) + i - 69) / 12) for i in range(12 if n < 8 else 5)]
+    for n in (min(CARDS), TOP_CARD):
+        tones = [440 * 2 ** ((12 * (n + 1) + i - 69) / 12) for i in range(12 if n < TOP_CARD else 5)]
         h3s, rip = [], []
         for p in parts:
             m = 20 * np.log10(abs(r[f"V(sin{n})"][p]))
@@ -128,21 +131,22 @@ def tb05():
             rip.append(max(pb) - min(pb))
             h3s.append(max(g(3 * x) - g(x) - 9.54 for x in tones))
         check("TB05", f"Monte-Carlo card {n} (1 % R, 2 % C, {len(parts)} runs)", f"ripple <= {max(rip):.2f} dB, 3rd harmonic <= {max(h3s):.1f} dBc",
-              max(rip) < 2 and max(h3s) < (-29 if n < 8 else -44))
+              max(rip) < 2 and max(h3s) < (-29 if n < TOP_CARD else -44))
 
 
 def tb06():
     r = raw("tb06_divider_chain")
     t = r["time"]
     worst = 0
-    for n in range(8, 2, -1):
-        m = t > 20e-3
-        tt, vv = t[m], r[f"V(c{n})"][m]
+    f_tos = pico_plan()[0]["f_real"]
+    for n in range(TOS_OCT, min(CARDS) - 1, -1):
+        m = t > 40e-3
+        tt, vv = t[m], r[f"V(o{n})"][m]
         up = tt[1:][(vv[1:] > 6) & (vv[:-1] <= 6)]
         f = 1 / np.mean(np.diff(up))
-        worst = max(worst, abs(1200 * np.log2(f / (8372.018 / 2 ** (9 - n)))))
-    check("TB06", "divider chain C9 -> C3 frequency error", f"{worst:.4f} cent", worst < 0.01)
-    lo = np.percentile(r["V(c3)"][t > 20e-3], 1)
+        worst = max(worst, abs(1200 * np.log2(f / (f_tos / 2 ** (TOS_OCT - n)))))
+    check("TB06", f"divider chain C{TOS_OCT} -> C{min(CARDS)} frequency error (vs. Pico C8)", f"{worst:.4f} cent", worst < 0.01)
+    lo = np.percentile(r[f"V(o{min(CARDS)})"][t > 40e-3], 1)
     check("TB06", "divider output low level while sinking 5 crosspoints", f"{lo:.2f} V (must stay < 1 V)", lo < 1.0)
 
 

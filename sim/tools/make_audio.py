@@ -20,14 +20,14 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from ltraw import RawRead, resample  # noqa: E402
+from ltraw import open_run, run_files, resample  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SYS = ROOT / "sim" / "ltspice" / "system"
 OUT = ROOT / "sim" / "results" / "audio"
 FS = 48000
 FULL_SCALE = 2.5     # volts at the master output that map to 0 dBFS
-RFSUM_FINAL = 4.7e3  # master summer feedback of the final design (revision R4)
+from organ_spec import RFSUM as RFSUM_FINAL  # noqa: E402  (master summer feedback, revision R4)
 
 
 def ohms(v):
@@ -41,7 +41,7 @@ def render(name):
     # A run simulated with another summer feedback is rescaled to the final design. This is
     # exact as long as the summer did not clip (checked below: |out| far below the 8 V headroom).
     gain = RFSUM_FINAL / ohms(sc.get("rfsum", RFSUM_FINAL))
-    r = RawRead(str(SYS / f"{name}.raw"))
+    r = open_run(SYS / name)
     t = r["time"]
     OUT.mkdir(parents=True, exist_ok=True)
     for sig, tag in (("V(OUTSQ)", "square"), ("V(OUTSIN)", "sine")):
@@ -71,5 +71,5 @@ def render(name):
 
 
 if __name__ == "__main__":
-    for nm in sys.argv[1:] or [p.stem for p in SYS.glob("demo_*.raw")]:
+    for nm in sys.argv[1:] or [p.stem for p in SYS.glob("demo_*.json") if run_files(SYS / p.stem)]:
         render(nm)

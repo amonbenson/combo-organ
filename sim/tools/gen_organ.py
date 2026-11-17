@@ -8,7 +8,7 @@ rules of the design document and then checked against the Section 6 table.
   pin p on card n carries key MIDI 12 n + p - 16   (key staircase, Section 9)
 
 Outputs
-  sim/ltspice/lib/organ_cards.lib          OCTAVE_CARD_3..8, KEY_CARD, TOS, MASTER_CARD
+  sim/ltspice/lib/organ_cards.lib          OCTAVE_CARD_2..7, KEY_CARD, TOS, MASTER_CARD
   sim/ltspice/system/<scenario>.cir        full instrument for one playing scenario
 """
 from __future__ import annotations
@@ -22,41 +22,12 @@ ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "sim" / "ltspice" / "lib"
 SYS = ROOT / "sim" / "ltspice" / "system"
 
-NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-FOOTAGES = [("16", -12), ("8", 0), ("4", 12), ("223", 19), ("2", 24), ("135", 28)]
-FOOT_LABEL = {"16": "16'", "8": "8'", "4": "4'", "223": "2 2/3'", "2": "2'", "135": "1 3/5'"}
-KEYS = range(60, 85)          # C4 .. C6
-CARDS = range(3, 9)           # octave cards 3 .. 8
-RFSUM_DEFAULT = "4.7k"        # master summer feedback (doc: 10k; revision R4, see sim/README.md)
-CL_TONE = "220p"              # tone-node capacitor (revision, see sim/README.md)
+from organ_spec import (NOTE, FOOTAGES, FOOT_LABEL, KEYS, CARDS, TOP_CARD, TOS_OCT, DOC_TABLE,  # noqa: F401
+                        XP_PER_CARD, SINE, F_SYS, eng, midi_name, midi_freq, key_on_pin, tone_midi,
+                        pico_plan, RFSUM, CL_TONE, KEY_LO, KEY_HI)
 
-# Sine filter values, design document Section 8: R1 C11 C21 R2 C12 C22
-SINE = {3: ("15.8k", "270n", "5.6n", "15.4k", "120n", "47n"),
-        4: ("15.4k", "150n", "2.7n", "13.7k", "68n", "27n"),
-        5: ("14.0k", "82n", "1.5n", "16.2k", "27n", "12n"),
-        6: ("16.2k", "33n", "680p", "15.8k", "15n", "5.6n"),
-        7: ("14.7k", "18n", "390p", "14.0k", "8.2n", "3.3n"),
-        8: ("14.3k", "15n", "270p", "15.4k", "5.6n", "2.2n")}
-
-# Design document Section 6 (card, footage) -> (crosspoints, first pin, last pin)
-DOC_TABLE = {(3, "16"): (12, 40, 51), (4, "16"): (12, 40, 51), (4, "8"): (12, 28, 39),
-             (5, "16"): (1, 40, 40), (5, "8"): (12, 28, 39), (5, "4"): (12, 16, 27),
-             (5, "223"): (5, 16, 20), (6, "8"): (1, 28, 28), (6, "4"): (12, 16, 27),
-             (6, "223"): (12, 9, 20), (6, "2"): (12, 4, 15), (6, "135"): (8, 4, 11),
-             (7, "4"): (1, 16, 16), (7, "223"): (8, 9, 16), (7, "2"): (12, 4, 15),
-             (7, "135"): (12, 0, 11), (8, "2"): (1, 4, 4), (8, "135"): (5, 0, 4)}
-
-
-def midi_name(m: int) -> str:
-    return f"{NOTE[m % 12]}{m // 12 - 1}"
-
-
-def midi_freq(m: int) -> float:
-    return 440.0 * 2 ** ((m - 69) / 12)
-
-
-def key_on_pin(n: int, p: int) -> int:
-    return 12 * n + p - 16
+RFSUM_DEFAULT = eng(RFSUM)    # master summer feedback (doc: 10k; revision R4, see sim/README.md)
+CL_TONE_STR = eng(CL_TONE)    # tone-node capacitor (revision R1)
 
 
 def crosspoints():
@@ -69,7 +40,7 @@ def crosspoints():
                 if not 0 <= p <= 51:
                     continue
                 k = key_on_pin(n, p)
-                tone = 12 * (n + 1) + i
+                tone = tone_midi(n, i)
                 assert tone == k + o
                 if k in KEYS:
                     out.append(dict(card=n, i=i, foot=fname, pin=p, key=k, tone=tone))
@@ -84,12 +55,12 @@ def check_against_doc(xps):
         c[1] = min(c[1], x["pin"])
         c[2] = max(c[2], x["pin"])
     got = {k: tuple(v) for k, v in got.items()}
-    assert got == DOC_TABLE, f"crosspoint map differs from Section 6:\n{got}"
+    assert got == DOC_TABLE, f"crosspoint map differs from Section 6: {got}"
     per_card = [sum(1 for x in xps if x["card"] == n) for n in CARDS]
     tones = {x["tone"] for x in xps}
-    assert per_card == [12, 24, 30, 45, 33, 6], per_card
+    assert per_card == XP_PER_CARD, per_card
     assert len(xps) == 150 and len(tones) == 65
-    assert min(tones) == 48 and max(tones) == 112          # C3 .. E8
+    assert min(tones) == KEY_LO - 12 and max(tones) == KEY_HI + 28
     return per_card, tones
 
 
@@ -102,7 +73,13 @@ def card_ports():
     return f"{kw} {db} VREF SQOUT SINOUT {si} {so} VP VN"
 
 
-def gen_octave_card(n, xps):
+def tos_phase(i):
+    """Start delay of TOS note i (free-running oscillators: different start phases)."""
+    f = pico_plan()[i]["f_real"]
+    return ((i * 0.37) % 1.0) / f
+
+
+def gen_octave_card(n, xps, fast=False):
     mine = [x for x in xps if x["card"] == n]
     used = sorted({x["i"] for x in mine})
     L = [f"* ---- Octave card {n}: tones {midi_name(12*(n+1))}..{midi_name(12*(n+1)+11)}, "
@@ -110,17 +87,27 @@ def gen_octave_card(n, xps):
          f".subckt OCTAVE_CARD_{n} {card_ports()}",
          "* dividers (CD4013 halves): raw squares of octave n+1 -> octave n"]
     for i in range(12):
-        L.append(f"XD{i} SI{i} SO{i} DIVIDER")
+        if not fast:
+            L.append(f"XD{i} SI{i} SO{i} DIVIDER")
+        else:
+            # FAST variant: the divider output as an ideal, phase-equivalent 0/12 V square
+            # (all octaves rise together with the first TOS edge, as the toggle chain does),
+            # 300 ohm like a CD4013 output. The real chain is verified in tb06 and in the
+            # runs that use organ_cards.lib.
+            f = pico_plan()[i]["f_real"] / 2 ** (TOS_OCT - n)
+            L.append(f"VD{i} SO{i}x 0 PULSE(0 12 {tos_phase(i):.6e} 40n 40n {0.5 / f - 40e-9:.6e} {1 / f:.6e})")
+            L.append(f"RD{i} SO{i}x SO{i} 300")
+            L.append(f"RDI{i} SI{i} 0 1G")
     L.append("* crosspoints  (drawbar bus, key window pin, tone node)")
     for x in mine:
         L.append(f"XX{x['i']}_{x['foot']} DB{x['foot']} KW{x['pin']} L{x['i']} CROSSPOINT"
                  f"   ; {midi_name(x['tone'])} {FOOT_LABEL[x['foot']]} <- key {midi_name(x['key'])}")
     L.append("* choppers (tone node, raw square, mixer input)")
     for i in used:
-        L.append(f"XH{i} L{i} SO{i} MIX CHOPPER CL={CL_TONE}")
+        L.append(f"XH{i} L{i} SO{i} MIX CHOPPER CL={CL_TONE_STR}")
     L.append("* mixer and sine filter")
     L.append("XMX MIX VREF SQOUT VP VN MIXER")
-    r1, c11, c21, r2, c12, c22 = SINE[n]
+    r1, c11, c21, r2, c12, c22 = (eng(v) for v in SINE[n])
     L.append(f"XSF SQOUT SINOUT VP VN SINE_FILTER R1={r1} C11={c11} C21={c21} R2={r2} C12={c12} C22={c22}")
     L.append("CVR VREF 0 10u")
     L.append("* key-window pins: 1G leakage so unused pins are not floating")
@@ -143,15 +130,15 @@ def gen_key_card():
 
 def gen_tos():
     outs = " ".join(f"T{i}" for i in range(12))
-    L = ["* ---- Top-octave synthesizer (ideal model): C9..B9, 0/12 V squares,",
-         "* 40 ns edges, 300 ohm output. Equal temperament, A4 = 440 Hz.",
+    L = ["* ---- Top-octave synthesizer: Raspberry Pi Pico 2 (RP2350), 150 MHz, one PIO",
+         "* state machine per note, f = F_SYS / (2 N) with integer half-period N (see",
+         "* sim/tools/organ_spec.py). 3.3 V outputs level-shifted to 0/12 V by CD40109B",
+         "* (modelled as ideal 0/12 V, 40 ns edges, 300 ohm). DETUNE: relative tune/vibrato.",
          f".subckt TOS {outs} params: DETUNE=0"]
-    for i in range(12):
-        f = midi_freq(120 + i)
-        # small, different start phases (a real TOS is free-running)
-        ph = (i * 0.37) % 1.0
-        L.append(f"V{i} T{i}i 0 PULSE(0 12 {ph / f:.6e} 40n 40n {{0.5/({f:.4f}*(1+DETUNE))-40n}} "
-                 f"{{1/({f:.4f}*(1+DETUNE))}})   ; {midi_name(120+i)} {f:.3f} Hz")
+    for i, r in enumerate(pico_plan()):
+        f = r["f_real"]
+        L.append(f"V{i} T{i}i 0 PULSE(0 12 {tos_phase(i):.6e} 40n 40n {{0.5/({f:.5f}*(1+DETUNE))-40n}} "
+                 f"{{1/({f:.5f}*(1+DETUNE))}})   ; {r['note']} N={r['N']} {f:.3f} Hz ({r['cents']:+.3f} cent)")
         L.append(f"R{i} T{i}i T{i} 300")
     L.append(".ends TOS\n")
     return "\n".join(L)
@@ -177,9 +164,9 @@ def gen_master_card():
     return "\n".join(L)
 
 
-def write_library(xps):
+def write_library(xps, fast=False):
     parts = ["* =====================================================================",
-             "* DIY Divider Organ - card-level subcircuits",
+             "* DIY Divider Organ - card-level subcircuits" + (" (FAST: ideal divider outputs)" if fast else ""),
              "* GENERATED by sim/tools/gen_organ.py - do not edit by hand",
              "* Requires organ_models.lib and organ_blocks.lib",
              "* =====================================================================", ""]
@@ -187,8 +174,9 @@ def write_library(xps):
     parts.append(gen_master_card())
     parts.append(gen_key_card())
     for n in CARDS:
-        parts.append(gen_octave_card(n, xps))
-    (LIB / "organ_cards.lib").write_text("\n".join(parts), encoding="ascii")
+        parts.append(gen_octave_card(n, xps, fast))
+    name = "organ_cards_fast.lib" if fast else "organ_cards.lib"
+    (LIB / name).write_text("\n".join(parts), encoding="ascii")
 
 
 # ---------------------------------------------------------------- system
@@ -210,13 +198,13 @@ def pwl_steps(points, edge=10e-6):
 def gen_system(sc: dict) -> str:
     """sc: dict(name, tstop, notes=[(midi, t_on, t_off)], drawbars=[(t, {foot: pos})], ...)"""
     name, tstop = sc["name"], sc["tstop"]
-    assert all(k in KEYS for k, _, _ in sc["notes"]), "note outside C4..C6"
+    assert all(k in KEYS for k, _, _ in sc["notes"]), f"note outside {midi_name(KEY_LO)}..{midi_name(KEY_HI)}"
     L = [f"* DIY Divider Organ - full system, scenario '{name}'",
          "* GENERATED by sim/tools/gen_organ.py - do not edit by hand",
          f"* {sc.get('description', '')}",
          ".include ../lib/organ_models.lib",
          ".include ../lib/organ_blocks.lib",
-         ".include ../lib/organ_cards.lib",
+         f".include ../lib/{'organ_cards_fast.lib' if sc.get('fast_dividers') else 'organ_cards.lib'}",
          "* ---- power",
          "VP VP 0 12",
          "VN VN 0 -12",
@@ -248,13 +236,13 @@ def gen_system(sc: dict) -> str:
              + (f" RFSUM={sc['rfsum']}" if "rfsum" in sc else ""))
     L.append("* ---- slot 2: key card")
     L.append(f"XKEYCARD {' '.join(f'G{m}' for m in KEYS)} {' '.join(f'K{m}' for m in KEYS)} VP VN KEY_CARD")
-    L.append("* ---- slots 3..8: octave cards 8..3 (key staircase + divider chain)")
+    L.append(f"* ---- slots 3..8: octave cards {TOP_CARD}..{CARDS.start} (key staircase + divider chain)")
     for n in sorted(CARDS, reverse=True):
         kw = []
         for p in range(52):
             k = key_on_pin(n, p)
             kw.append(f"K{k}" if k in KEYS else f"NC_{n}_{p}")
-        si = " ".join(f"T{i}" if n == 8 else f"R{n+1}_{i}" for i in range(12))
+        si = " ".join(f"T{i}" if n == TOP_CARD else f"R{n+1}_{i}" for i in range(12))
         so = " ".join(f"R{n}_{i}" for i in range(12))
         L.append(f"XOCT{n} {' '.join(kw)} {db} VREF SQ{n} SN{n} {si} {so} VP VN OCTAVE_CARD_{n}")
     L.append("* ---- analysis")
@@ -287,7 +275,8 @@ def main():
     print(f"crosspoint map OK: {len(xps)} crosspoints, per card {per_card}, {len(tones)} tones "
           f"{midi_name(min(tones))}..{midi_name(max(tones))}")
     write_library(xps)
-    print("wrote", LIB / "organ_cards.lib")
+    write_library(xps, fast=True)
+    print("wrote", LIB / "organ_cards.lib", "and organ_cards_fast.lib")
     scs = json.loads(Path(a.scenarios).read_text())
     for sc in scs:
         print("wrote", write_system(sc))

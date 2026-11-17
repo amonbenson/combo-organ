@@ -7,38 +7,44 @@
  ],
  [
   "sys01_each_key",
-  "highest non-keyed tone node (incl. release tail of the previous key 20 ms earlier)",
-  "2.47 V (output diode D_O conducts above ~2.7 V; keyed nodes sit at ~2.95 V)",
+  "highest non-keyed tone node (incl. release tail of the previous key 15 ms earlier)",
+  "1.88 V (output diode D_O conducts above ~2.7 V; keyed nodes sit at ~2.95 V)",
   true
  ],
  [
   "sys01_each_key",
   "level of every keyed tone on its card square output (150 crosspoints)",
-  "-0.55 .. -0.30 dB re one crosspoint",
+  "-0.37 .. -0.21 dB re one crosspoint",
   true
  ],
  [
   "sys01_each_key",
   "3rd harmonic on the card sine outputs (all keyed tones)",
-  "-59.7 .. -31.1 dBc (filter alone: <= -31 dBc)",
+  "-58.0 .. -31.2 dBc (filter alone: <= -31 dBc)",
+  true
+ ],
+ [
+  "sys02_poly",
+  "idle (no key): total rms of the noisiest card square output",
+  "-74.8 dB re one crosspoint",
   true
  ],
  [
   "sys02_poly",
   "idle (no key): master square output rms",
-  "39.2 uV",
+  "12.9 uV",
   true
  ],
  [
   "sys02_poly",
-  "two crosspoints on one tone (C4 4' + C5 8' -> C5; C4 2' + C5 4' -> C6)",
-  "C5 +5.67 dB, C6 +5.67 dB (expected +6.02)",
+  "two crosspoints on one tone (C3 4' + C4 8' -> C4; C3 2' + C4 4' -> C5)",
+  "C4 +5.67 dB, C5 +5.67 dB (expected +6.02)",
   true
  ],
  [
   "sys02_poly",
   "all 25 keys + all drawbars: lowest card square output",
-  "card 3: 0.48 V, card 4: -1.87 V, card 5: -3.01 V, card 6: -6.34 V, card 7: -3.61 V, card 8: 1.26 V (TL074 limit about -10.5 V)",
+  "card 2: 0.48 V, card 3: -1.48 V, card 4: -3.04 V, card 5: -5.17 V, card 6: -4.01 V, card 7: 1.27 V (TL074 limit about -10.5 V)",
   true
  ],
  [
@@ -49,44 +55,20 @@
  ],
  [
   "sys02_poly",
-  "master square output swing, all 25 keys + all drawbars (RFSUM 10k)",
-  "-5.49 .. 7.26 V - summer internally saturated (10.45 V), see sys02b_summer",
-  false
- ],
- [
-  "sys02_poly",
-  "idle (no key): total rms of the noisiest card square output",
-  "-71.9 dB re one crosspoint",
+  "master summer output (RFSUM 4.7k): C3+C4 all drawbars / all 25 keys all drawbars",
+  "3.45 V / 10.42 V (saturation 10.45 V; headroom ~85 simultaneous crosspoints, the 150-crosspoint cluster is expected to clip)",
   true
  ],
  [
   "sys02_poly",
   "35..60 ms after releasing all keys: total rms of the noisiest card output",
-  "-70.5 dB",
-  true
- ],
- [
-  "sys02b_summer",
-  "RFSUM = 4.7k: summer output, C4+C5 / all 25 keys (all drawbars)",
-  "3.54 V / 10.42 V (saturation 10.45 V)",
-  true
- ],
- [
-  "sys02b_summer",
-  "RFSUM = 10k: summer output, C4+C5 / all 25 keys (all drawbars)",
-  "4.77 V / 10.45 V (saturation 10.45 V)",
-  true
- ],
- [
-  "sys02b_summer",
-  "headroom: crosspoints at full drawbar that may be high at once before the summer clips",
-  "10k: about 40 (ten fingers x 6 drawbars = 60 clips); 4.7k: about 85 -> RFSUM = 4.7k adopted (R4)",
+  "-73.3 dB",
   true
  ],
  [
   "sys03_drawbar_law",
   "8' level vs drawbar position (dB re one full crosspoint)",
-  "0.0: -87.6, 0.1: -65.6, 0.2: -24.5, 0.3: -15.5, 0.4: -10.9, 0.5: -7.9, 0.6: -5.6, 0.7: -3.8, 0.8: -2.3, 0.9: -1.0, 1.0: -0.3",
+  "0.0: -93.5, 0.1: -65.4, 0.2: -24.5, 0.3: -15.5, 0.4: -10.9, 0.5: -7.9, 0.6: -5.6, 0.7: -3.8, 0.8: -2.3, 0.9: -1.0, 1.0: -0.3",
   true
  ]
 ]

@@ -1,91 +1,123 @@
-"""Minimal reader for LTspice binary/ASCII .raw files (transient + AC).
+"""Memory-friendly reader for LTspice binary .raw files (transient + AC).
 
-Usage:
-    from ltraw import RawRead
-    r = RawRead("file.raw")
-    t = r["time"]; v = r["V(out)"]
+The file is memory-mapped and every signal is converted only when it is
+requested, so multi-GB results never have to fit into RAM at once.
+
+    from ltraw import RawRead, open_run
+    r = RawRead("file.raw");  t = r["time"]; v = r["V(out)"]
+    r = open_run(".../system/demo_a_chords")   # stitches demo_a_chords.seg*.raw if present
 """
 from __future__ import annotations
+
+import re
+from pathlib import Path
 
 import numpy as np
 
 
 class RawRead:
     def __init__(self, path: str):
-        self.path = path
-        data = open(path, "rb").read()
-        # header is UTF-16LE in LTspice >= XVII; detect
-        if data[1:2] == b"\x00":
-            enc, nl = "utf-16-le", "\n".encode("utf-16-le")
+        self.path = str(path)
+        with open(self.path, "rb") as fh:
+            head = fh.read(1 << 16)
+        if head[1:2] == b"\x00":
+            enc = "utf-16-le"
         else:
-            enc, nl = "latin-1", b"\n"
-        marker_b = "Binary:\n".encode(enc)
-        marker_v = "Values:\n".encode(enc)
-        ib = data.find(marker_b)
-        iv = data.find(marker_v)
-        if ib >= 0 and (iv < 0 or ib < iv):
-            binary, hdr_end, body = True, ib, data[ib + len(marker_b):]
-        elif iv >= 0:
-            binary, hdr_end, body = False, iv, data[iv + len(marker_v):]
-        else:
-            raise ValueError("not a raw file")
-        header = data[:hdr_end].decode(enc)
+            enc = "latin-1"
+        mb, mv = "Binary:\n".encode(enc), "Values:\n".encode(enc)
+        ib, iv = head.find(mb), head.find(mv)
+        if ib < 0:
+            raise NotImplementedError("only binary raw files are supported" if iv >= 0 else "not a raw file")
+        header = head[:ib].decode(enc)
         self.header = header
-        lines = header.splitlines()
-        meta, names, i = {}, [], 0
+        offset = ib + len(mb)
+        meta, names, lines, i = {}, [], header.splitlines(), 0
         while i < len(lines):
             ln = lines[i]
             if ln.startswith("Variables:"):
                 i += 1
                 while i < len(lines) and lines[i].startswith(("\t", " ")):
-                    parts = lines[i].split()
-                    names.append(parts[1])
+                    names.append(lines[i].split()[1])
                     i += 1
                 continue
             if ":" in ln:
                 k, v = ln.split(":", 1)
                 meta[k.strip()] = v.strip()
             i += 1
-        self.meta = meta
-        self.names = names
+        self.meta, self.names = meta, names
         nvar = int(meta["No. Variables"])
-        npts = int(meta["No. Points"])
         flags = meta.get("Flags", "")
         self.complex = "complex" in flags
         double = "double" in flags
-        self.npts = npts
-        if not binary:
-            raise NotImplementedError("ASCII raw not supported")
         if self.complex:
-            arr = np.frombuffer(body, dtype=np.complex128, count=npts * nvar).reshape(npts, nvar)
-            self._d = {n: arr[:, k] for k, n in enumerate(names)}
-            self._d[names[0]] = arr[:, 0].real
+            dt = np.dtype([(f"v{k}", "<c16") for k in range(nvar)])
         elif double:
-            arr = np.frombuffer(body, dtype=np.float64, count=npts * nvar).reshape(npts, nvar)
-            self._d = {n: arr[:, k] for k, n in enumerate(names)}
+            dt = np.dtype([(f"v{k}", "<f8") for k in range(nvar)])
         else:
-            dt = np.dtype([("x", "<f8")] + [(f"v{k}", "<f4") for k in range(1, nvar)])
-            rec = np.frombuffer(body, dtype=dt, count=npts)
-            self._d = {names[0]: np.abs(rec["x"])}
-            for k in range(1, nvar):
-                self._d[names[k]] = rec[f"v{k}"].astype(np.float64)
-        # case-insensitive lookup
-        self._lc = {n.lower(): n for n in names}
+            dt = np.dtype([("v0", "<f8")] + [(f"v{k}", "<f4") for k in range(1, nvar)])
+        size = Path(self.path).stat().st_size - offset
+        npts = min(int(meta["No. Points"]), size // dt.itemsize)   # tolerate a truncated file
+        self.npts = npts
+        self._rec = np.memmap(self.path, dtype=dt, mode="r", offset=offset, shape=(npts,))
+        self._lc = {n.lower(): k for k, n in enumerate(names)}
 
     def __getitem__(self, name: str) -> np.ndarray:
-        key = self._lc.get(name.lower())
-        if key is None:
-            raise KeyError(f"{name} not in raw file; available: {self.names[:20]}...")
-        return self._d[key]
+        k = self._lc.get(name.lower())
+        if k is None:
+            raise KeyError(f"{name} not in {self.path}; available: {self.names[:20]}...")
+        col = self._rec[f"v{k}"]
+        if k == 0:
+            return np.abs(col.real if self.complex else col).astype(np.float64)
+        return np.asarray(col, dtype=np.complex128 if self.complex else np.float64)
 
     def __contains__(self, name: str) -> bool:
         return name.lower() in self._lc
 
     def steps(self):
         """Split a stepped transient run at points where time restarts."""
-        t = self._d[self.names[0]]
+        t = self["time"] if "time" in self else np.real(self[self.names[0]])
         idx = np.where(np.diff(t) < 0)[0] + 1
         return np.split(np.arange(len(t)), idx)
+
+
+class MultiRaw:
+    """Several segment files of one run (time continues across segments) seen as one."""
+
+    def __init__(self, paths):
+        self.parts = [RawRead(p) for p in paths]
+        self.names = self.parts[0].names
+        self.path = str(paths[0])
+
+    def __getitem__(self, name):
+        cols = []
+        for k, p in enumerate(self.parts):
+            c = p[name]
+            cols.append(c if k == 0 else c[1:])     # first point of a segment repeats the last one
+        return np.concatenate(cols)
+
+    def __contains__(self, name):
+        return name in self.parts[0]
+
+    def steps(self):
+        return [np.arange(len(self["time"]))]
+
+
+def run_files(base) -> list[Path]:
+    """Raw files of a run: <base>.raw or the ordered segments <base>.seg<k>.raw."""
+    base = Path(base)
+    segs = [p for p in base.parent.glob(base.name + ".seg*.raw") if re.search(r"\.seg\d+\.raw$", p.name)]
+    segs.sort(key=lambda p: int(re.search(r"\.seg(\d+)\.raw$", p.name).group(1)))
+    if segs:
+        return segs
+    single = base.with_name(base.name + ".raw")
+    return [single] if single.exists() else []
+
+
+def open_run(base):
+    files = run_files(base)
+    if not files:
+        raise FileNotFoundError(f"no raw file for {base}")
+    return RawRead(files[0]) if len(files) == 1 else MultiRaw(files)
 
 
 def resample(t: np.ndarray, y: np.ndarray, fs: float, t0: float | None = None, t1: float | None = None):

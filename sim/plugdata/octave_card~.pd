@@ -1,5 +1,5 @@
 #N canvas 0 50 1500 900 12;
-#X text 20 10 octave_card~ n R1 C11 C21 R2 C12 C22: one octave card (identical PCB for n = 3..8). Inlets: 12-ch phase and phase increment of octave 3 (from tos~) \, 52-ch key window (key lines in V \, from the backplane staircase) \, six drawbar currents I_D (mA) = current one crosspoint of that footage delivers with the key fully down. Outlets: card square output and card sine output \, in V relative to V_REF., f 160;
+#X text 20 10 octave_card~ n R1 C11 C21 R2 C12 C22: one octave card (identical PCB for n = 3..8). Inlets: 12-ch phase and phase increment of octave 2 (from tos~) \, 52-ch key window (key lines in V \, from the backplane staircase) \, six drawbar currents I_D (mA) = current one crosspoint of that footage delivers with the key fully down. Outlets: card square output and card sine output \, in V relative to V_REF., f 160;
 #X obj 20 90 inlet~;
 #X obj 140 90 inlet~;
 #X obj 260 90 inlet~;
@@ -16,7 +16,7 @@
 #X text 1140 65 2';
 #X text 1250 65 1 3/5';
 #X obj 20 130 loadbang;
-#X obj 20 160 expr pow(2 \, \$1-3);
+#X obj 20 160 expr pow(2 \, \$1-2);
 #X obj 20 200 *~ 1;
 #X obj 20 230 wrap~;
 #X obj 140 200 *~ 1;

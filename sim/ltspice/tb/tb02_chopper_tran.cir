@@ -1,6 +1,6 @@
 * TB02 - Crosspoint + chopper + mixer, transient
-* Two tones on one mixer: tone A (C5, 523.25 Hz) has one crosspoint on
-* key line KA; tone B (E8, 5274 Hz, highest tone in the organ) has one
+* Two tones on one mixer: tone A (C4, 261.63 Hz) has one crosspoint on
+* key line KA; tone B (E7, 2637 Hz, highest tone in the organ) has one
 * crosspoint on key line KB that is never pressed. Raw squares are 0/12 V
 * with 300 ohm source resistance (CD4013 output).
 * Key A: pressed 20 ms, released 60 ms (ideal key buffer + 100R/100u).
@@ -8,7 +8,7 @@
 * the 12 V edges into the tone node), envelope.
 .include ../lib/organ_models.lib
 .include ../lib/organ_blocks.lib
-.param FA=523.25 FB=5274.04 CL=0
+.param FA=261.626 FB=2637.02 CL=0
 VP VP 0 12
 VN VN 0 -12
 Vref VREF 0 2.45

@@ -1,7 +1,7 @@
-"""Checks of full-system runs (sim/ltspice/system/*.raw).
+"""Checks of full-system runs (sim/ltspice/system/<scenario>[.seg<k>].raw).
 
     python sim/tools/analyze_system.py            # all scenarios with a .raw
-    python sim/tools/analyze_system.py sys01_each_key
+    python sim/tools/analyze_system.py sys02_poly sys03_drawbar_law
 
 Methods
   * Mapping: a tone is "keyed" when its tone node L rises above 2.6 V (it
@@ -22,8 +22,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from ltraw import RawRead, resample  # noqa: E402
-from gen_organ import FOOTAGES, FOOT_LABEL, CARDS, crosspoints, midi_freq, midi_name  # noqa: E402
+from ltraw import RawRead, resample, open_run, run_files  # noqa: E402
+from gen_organ import FOOTAGES, FOOT_LABEL, CARDS, crosspoints, midi_freq, midi_name, tone_midi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SYS = ROOT / "sim" / "ltspice" / "system"
@@ -78,61 +78,66 @@ def expected_tones(key, drawbars):
 
 
 # ----------------------------------------------------------------- sys01
-def sys01(r, sc):
-    t = r["time"]
-    full = sc["drawbars"][0][1]
-    bad_map, lv_all, sin_h3, worst_idle = [], [], [], []
-    for k, t_on, t_off in sc["notes"]:
-        w = (t > t_on + 0.010) & (t < t_off)
-        keyed = {12 * (n + 1) + i for n, i in USED if r[f"V(XOCT{n}:L{i})"][w].max() > 2.6}
-        exp = expected_tones(k, full)
-        if keyed != set(exp):
-            bad_map.append((midi_name(k), sorted(map(midi_name, keyed)), sorted(map(midi_name, exp))))
-        idle_max = max(r[f"V(XOCT{n}:L{i})"][w].max() for n, i in USED if 12 * (n + 1) + i not in exp)
-        worst_idle.append(idle_max)
-        for n in CARDS:
-            mine = sorted(m for m in exp if m // 12 - 1 == n)
-            if not mine:
-                continue
-            lv, _ = lsq_levels(t, r[f"V(SQ{n})"], t_on + 0.010, t_off, mine)
-            lv_all += [db(lv[m][1]) for m in mine]
-            sl, _ = lsq_levels(t, r[f"V(SN{n})"], t_on + 0.010, t_off, mine)
-            sin_h3 += [20 * np.log10(sl[m][3] / sl[m][1]) for m in mine if 3 in sl[m]]
-    check(sc["name"], "key -> tone mapping for all 25 keys (6 tones each, Section 6 / 9)",
-          "all correct" if not bad_map else f"wrong: {bad_map}", not bad_map)
-    check(sc["name"], "highest non-keyed tone node (incl. release tail of the previous key 20 ms earlier)",
+def sys01(runs):
+    """runs: list of (raw, scenario) for the sys01_each_key_* chunks (each key alone)."""
+    bad_map, lv_all, sin_h3, worst_idle, n_keys = [], [], [], [], 0
+    for r, sc in runs:
+        t = r["time"]
+        full = sc["drawbars"][0][1]
+        for k, t_on, t_off in sc["notes"]:
+            n_keys += 1
+            w = (t > t_on + 0.010) & (t < t_off)
+            keyed = {tone_midi(n, i) for n, i in USED if r[f"V(XOCT{n}:L{i})"][w].max() > 2.6}
+            exp = expected_tones(k, full)
+            if keyed != set(exp):
+                bad_map.append((midi_name(k), sorted(map(midi_name, keyed)), sorted(map(midi_name, exp))))
+            worst_idle.append(max(r[f"V(XOCT{n}:L{i})"][w].max() for n, i in USED if tone_midi(n, i) not in exp))
+            for n in CARDS:
+                mine = sorted(m for m in exp if m // 12 - 1 == n)
+                if not mine:
+                    continue
+                lv, _ = lsq_levels(t, r[f"V(SQ{n})"], t_on + 0.010, t_off, mine)
+                lv_all += [db(lv[m][1]) for m in mine]
+                sl, _ = lsq_levels(t, r[f"V(SN{n})"], t_on + 0.010, t_off, mine)
+                sin_h3 += [20 * np.log10(sl[m][3] / sl[m][1]) for m in mine if 3 in sl[m]]
+    nm = "sys01_each_key"
+    check(nm, f"key -> tone mapping for all {n_keys} keys (6 tones each, Section 6 / 9)",
+          "all correct" if not bad_map else f"wrong: {bad_map}", not bad_map and n_keys == 25)
+    check(nm, "highest non-keyed tone node (incl. release tail of the previous key 15 ms earlier)",
           f"{max(worst_idle):.2f} V (output diode D_O conducts above ~2.7 V; keyed nodes sit at ~2.95 V)", max(worst_idle) < 2.6)
-    check(sc["name"], "level of every keyed tone on its card square output (150 crosspoints)",
-          f"{min(lv_all):+.2f} .. {max(lv_all):+.2f} dB re one crosspoint", min(lv_all) > -1.0 and max(lv_all) < 0.5)
-    check(sc["name"], "3rd harmonic on the card sine outputs (all keyed tones)",
+    check(nm, f"level of every keyed tone on its card square output ({len(lv_all)} crosspoints)",
+          f"{min(lv_all):+.2f} .. {max(lv_all):+.2f} dB re one crosspoint", min(lv_all) > -1.0 and max(lv_all) < 0.5 and len(lv_all) == 150)
+    check(nm, "3rd harmonic on the card sine outputs (all keyed tones)",
           f"{min(sin_h3):.1f} .. {max(sin_h3):.1f} dBc (filter alone: <= -31 dBc)", max(sin_h3) < -29)
 
 
 # ----------------------------------------------------------------- sys02
 def sys02(r, sc):
     t = r["time"]
-    # idle floor: all tones on all card outputs, window 5..30 ms
     idle = [rms_db(t, r[f"V(SQ{n})"], 0.005, 0.030) for n in CARDS]
     out_rms = np.sqrt(np.mean(resample(t, r["V(OUTSQ)"], 48e3, 0.005, 0.030)[1] ** 2))
     check(sc["name"], "idle (no key): total rms of the noisiest card square output", f"{max(idle):.1f} dB re one crosspoint", max(idle) < -70)
     check(sc["name"], "idle (no key): master square output rms", f"{out_rms*1e6:.1f} uV", out_rms < 1e-3)
-    # summing: C4 + C5 together -> C5 (card 5) and C6 (card 6) are fed twice
-    lv5, _ = lsq_levels(t, r["V(SQ5)"], 0.045, 0.080, [72, 79])
-    lv6, _ = lsq_levels(t, r["V(SQ6)"], 0.045, 0.080, [84, 88, 91, 96])
-    s5, s6 = db(lv5[72][1]), db(lv6[84][1])
-    check(sc["name"], "two crosspoints on one tone (C4 4' + C5 8' -> C5; C4 2' + C5 4' -> C6)",
-          f"C5 {s5:+.2f} dB, C6 {s6:+.2f} dB (expected +6.02)", abs(s5 - 6.02) < 0.5 and abs(s6 - 6.02) < 0.5)
-    # full polyphony: all 25 keys, all drawbars full
+    # summing: C3 + C4 together -> C4 (C3 4' + C4 8', card 4) and C5 (C3 2' + C4 4', card 5) are fed twice
+    lv4, _ = lsq_levels(t, r["V(SQ4)"], 0.045, 0.080, [60, 67])
+    lv5, _ = lsq_levels(t, r["V(SQ5)"], 0.045, 0.080, [72, 76, 79])
+    s4, s5 = db(lv4[60][1]), db(lv5[72][1])
+    check(sc["name"], "two crosspoints on one tone (C3 4' + C4 8' -> C4; C3 2' + C4 4' -> C5)",
+          f"C4 {s4:+.2f} dB, C5 {s5:+.2f} dB (expected +6.02)", abs(s4 - 6.02) < 0.5 and abs(s5 - 6.02) < 0.5)
     w = (t > 0.110) & (t < 0.160)
     lo = {n: r[f"V(SQ{n})"][w].min() for n in CARDS}
     check(sc["name"], "all 25 keys + all drawbars: lowest card square output",
           ", ".join(f"card {n}: {v:.2f} V" for n, v in lo.items()) + " (TL074 limit about -10.5 V)", min(lo.values()) > -9.5)
     dbv = r["V(DB8)"][w].min()
     check(sc["name"], "drawbar bus 8' while all keys pressed", f"{dbv:.2f} V", dbv > 9.5)
-    oq = r["V(OUTSQ)"][(t > 0.1) & (t < 0.22)]
-    check(sc["name"], "master square output swing, all 25 keys + all drawbars (RFSUM 10k)",
-          f"{oq.min():.2f} .. {oq.max():.2f} V - summer internally saturated (10.45 V), see sys02b_summer", False)
-    # after release everything silent again
+    # master summer headroom (RFSUM 4.7k): normal playing far below saturation; the
+    # unmusical all-keys/all-drawbars cluster (150 crosspoints > ~85) is allowed to clip
+    so = r["V(XMASTER:XSSQ:SO)"]
+    two = so[(t > 0.04) & (t < 0.08)].max()
+    full = so[(t > 0.10) & (t < 0.16)].max()
+    check(sc["name"], "master summer output (RFSUM 4.7k): C3+C4 all drawbars / all 25 keys all drawbars",
+          f"{two:.2f} V / {full:.2f} V (saturation 10.45 V; headroom ~85 simultaneous crosspoints, "
+          "the 150-crosspoint cluster is expected to clip)", two < 6)
     post = [rms_db(t, r[f"V(SQ{n})"], 0.195, 0.220) for n in CARDS]
     check(sc["name"], "35..60 ms after releasing all keys: total rms of the noisiest card output", f"{max(post):.1f} dB", max(post) < -60)
 
@@ -140,41 +145,30 @@ def sys02(r, sc):
 # ----------------------------------------------------------------- sys03
 def sys03(r, sc):
     t = r["time"]
+    key = sc["notes"][0][0]
+    card = key // 12 - 1
     vals = []
     for k in range(11):
         t0, t1 = 0.025 * k + 0.008, 0.025 * (k + 1)
         if k == 0:
             t0 = 0.012
-        lv, _ = lsq_levels(t, r["V(SQ4)"], t0, t1, [60])
-        vals.append(db(lv[60][1]))
+        lv, _ = lsq_levels(t, r[f"V(SQ{card})"], t0, t1, [key])
+        vals.append(db(lv[key][1]))
     txt = ", ".join(f"{0.1*k:.1f}: {v:+.1f}" for k, v in enumerate(vals))
     check(sc["name"], "8' level vs drawbar position (dB re one full crosspoint)", txt,
           vals[0] < -60 and vals[1] < -40 and abs(vals[10]) < 0.6 and all(np.diff(vals[2:]) > 0))
 
 
-# ----------------------------------------------------------------- sys02b
-def sys02b(r, sc):
-    """Master summer headroom, stepped RFSUM = 4.7k (step 0) and 10k (step 1)."""
-    t = r["time"]
-    for s, rf in zip(r.steps(), ("4.7k", "10k")):
-        so = r["V(XMASTER:XSSQ:SO)"][s]
-        tt = t[s]
-        two = so[(tt > 0.04) & (tt < 0.08)].max()
-        full = so[(tt > 0.10) & (tt < 0.16)].max()
-        check(sc["name"], f"RFSUM = {rf}: summer output, C4+C5 / all 25 keys (all drawbars)",
-              f"{two:.2f} V / {full:.2f} V (saturation 10.45 V)", two < 9)
-    check(sc["name"], "headroom: crosspoints at full drawbar that may be high at once before the summer clips",
-          "10k: about 40 (ten fingers x 6 drawbars = 60 clips); 4.7k: about 85 -> RFSUM = 4.7k adopted (R4)", True)
-
-
 def main():
-    names = sys.argv[1:] or [p.stem for p in sorted(SYS.glob("*.raw")) if not p.stem.endswith(".op")]
-    fns = {"sys01_each_key": sys01, "sys02_poly": sys02, "sys03_drawbar_law": sys03, "sys02b_summer": sys02b}
+    names = sys.argv[1:] or [p.stem for p in sorted(SYS.glob("*.json"))]
+    fns = {"sys02_poly": sys02, "sys03_drawbar_law": sys03}
+    load = lambda nm: (open_run(SYS / nm), json.loads((SYS / f"{nm}.json").read_text()))
+    chunks = sorted(nm for nm in names if nm.startswith("sys01_each_key_") and run_files(SYS / nm))
+    if chunks:
+        sys01([load(nm) for nm in chunks])
     for nm in names:
-        if nm not in fns or not (SYS / f"{nm}.raw").exists():
-            continue
-        sc = json.loads((SYS / f"{nm}.json").read_text())
-        fns[nm](RawRead(str(SYS / f"{nm}.raw")), sc)
+        if nm in fns and run_files(SYS / nm):
+            fns[nm](*load(nm))
     RES.mkdir(exist_ok=True)
     old = {}
     p = RES / "system_results.json"
@@ -188,8 +182,7 @@ def main():
     p.write_text(json.dumps(allrows, indent=1))
     out = ["# Full-system verification (LTspice)", "", "Generated by `sim/tools/analyze_system.py`.", "",
            "| Scenario | Check | Result | Status |", "| --- | --- | --- | --- |"]
-    out += [f"| {a} | {b} | {c} | {'PASS' if d else 'FAIL (fixed by R4)' if 'saturated' in c else 'FAIL'} |"
-            for a, b, c, d in allrows]
+    out += [f"| {a} | {b} | {c} | {'PASS' if d else 'FAIL'} |" for a, b, c, d in allrows]
     (RES / "system_results.md").write_text("\n".join(out) + "\n", encoding="utf-8")
     sys.exit(0 if all(x[3] for x in allrows) else 1)
 

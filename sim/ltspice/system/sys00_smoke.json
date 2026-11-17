@@ -1,10 +1,10 @@
 {
  "name": "sys00_smoke",
  "tstop": "60m",
- "description": "Smoke test: key C4 pressed 10..45 ms, all drawbars full",
+ "description": "Smoke test: key C3 pressed 10..45 ms, all drawbars full",
  "notes": [
   [
-   60,
+   48,
    0.01,
    0.045
   ]
@@ -23,9 +23,7 @@
   ]
  ],
  "extra_saves": [
-  "K60",
-  "R3_0",
-  "XOCT3:L0"
+  "K48"
  ],
- "rfsum": "10k"
+ "fast_dividers": false
 }

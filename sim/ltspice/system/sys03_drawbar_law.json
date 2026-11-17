@@ -1,10 +1,10 @@
 {
  "name": "sys03_drawbar_law",
  "tstop": "0.29",
- "description": "Key C4 held from 5 ms; 8' drawbar stepped 0,0.1..1.0 every 25 ms, other drawbars off",
+ "description": "Key C3 held from 5 ms; 8' drawbar stepped 0, 0.1 .. 1.0 every 25 ms, other drawbars off",
  "notes": [
   [
-   60,
+   48,
    0.005,
    0.29
   ]
@@ -78,8 +78,8 @@
   ]
  ],
  "extra_saves": [
-  "K60",
+  "K48",
   "DB8"
  ],
- "rfsum": "10k"
+ "fast_dividers": true
 }

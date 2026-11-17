@@ -3,8 +3,10 @@
 Output: sim/plugdata/*.pd  (open sim/plugdata/organ.pd in plugdata)
 
 Modelling approach (every block mirrors one circuit block; units V, mA, kOhm)
-  TOS + dividers   12 phasor~ at the octave-3 frequencies (= TOS C9..B9 / 64).
-                   Octave n phase = wrap(2^(n-3) * phase3): identical to a chain
+  TOS + dividers   Raspberry Pi Pico 2 TOS (C8..B8, quantised to its 150 MHz clock,
+                   see organ_spec.pico_plan) followed by the CD4013 chain: 12 phasor~
+                   at the octave-2 frequencies (= TOS / 64). Octave n phase =
+                   wrap(2^(n-2) * phase2): identical to a chain
                    of toggle flip-flops (phase-locked octaves, coincident rising
                    edges) without per-sample flip-flop code.
   raw square       band-limited 0/1 square from the phase (PolyBLEP built from
@@ -39,14 +41,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "sim" / "plugdata"
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).parent))
+from organ_spec import KEYS, CARDS, TOS_OCT, SINE, RFSUM, pico_plan, midi_name  # noqa: E402
+
 FOOT = [("16'", -12), ("8'", 0), ("4'", 12), ("2 2/3'", 19), ("2'", 24), ("1 3/5'", 28)]
-SINE = {3: (15.8e3, 270e-9, 5.6e-9, 15.4e3, 120e-9, 47e-9),
-        4: (15.4e3, 150e-9, 2.7e-9, 13.7e3, 68e-9, 27e-9),
-        5: (14.0e3, 82e-9, 1.5e-9, 16.2e3, 27e-9, 12e-9),
-        6: (16.2e3, 33e-9, 680e-12, 15.8e3, 15e-9, 5.6e-9),
-        7: (14.7e3, 18e-9, 390e-12, 14.0e3, 8.2e-9, 3.3e-9),
-        8: (14.3e3, 15e-9, 270e-12, 15.4e3, 5.6e-9, 2.2e-9)}
-KEYS = range(60, 85)
+LO = min(CARDS)                 # lowest octave card: the tos~ phases are generated at this octave
 # circuit constants (see sim/README.md)
 # crosspoint current vs drawbar voltage (key down, square high), fitted to LTspice tb01
 # (0.3 uA rms error): I_D = KNEE_S * ln(1 + exp((V_D - KNEE_V0)/KNEE_S)) / KNEE_R
@@ -157,13 +158,14 @@ def blsquare():
 
 
 def tos():
-    """[tos~] -> outlet 1: 12-ch phase of octave 3, outlet 2: 12-ch phase increment of octave 3."""
+    """[tos~] -> outlet 1: 12-ch phase of octave LO, outlet 2: 12-ch phase increment of octave LO."""
     names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
     p = Patch(1150, 460)
     p.text(20, 10, "tos~: top-octave synthesizer + divider chain. One phase accumulator per note name "
-                   "at the octave-3 frequency (TOS C9..B9 / 64). Each octave card derives its octave as "
-                   "wrap(2^(n-3) * phase) = output of (n-3) cascaded toggle flip-flops. "
-                   "Inlet: tuning factor (1 = A440). Outlets: 12-ch phase and 12-ch phase increment (f/sr) of octave 3.", 130)
+                   f"at the octave-{LO} frequency (Pico 2 TOS C{TOS_OCT}..B{TOS_OCT} / {2 ** (TOS_OCT - LO)}, quantised to the 150 MHz clock). Each octave card derives its octave as "
+                   f"wrap(2^(n-{LO}) * phase) = output of (n-{LO}) cascaded toggle flip-flops. "
+                   "Inlet: tuning factor (1 = A440; tune and vibrato, like the Pico's ADC inputs). "
+                   f"Outlets: 12-ch phase and 12-ch phase increment (f/sr) of octave {LO}.", 130)
     tune = p.obj(20, 80, "inlet")
     lb = p.obj(140, 80, "loadbang")
     lbt = p.obj(140, 110, "t b b")
@@ -183,7 +185,7 @@ def tos():
     p.c(snp, 0, o1, 0)
     p.c(snd, 0, o2, 0)
     for i in range(12):
-        f3 = 440 * 2 ** ((48 + i - 69) / 12)
+        f3 = pico_plan()[i]["f_real"] / 2 ** (TOS_OCT - LO)
         x = 20 + 90 * i
         m = p.obj(x, 180, f"* {f3:.5f}")
         p.c(tl, 0, m, 0)
@@ -196,7 +198,7 @@ def tos():
         p.c(rs, 0, dm, 1)
         sg = p.obj(x + 50, 280, "sig~")
         p.c(dm, 0, sg, 0)
-        p.text(x, 310, f"{names[i]}3")
+        p.text(x, 310, f"{names[i]}{LO}")
         p.c(ph, 0, snp, i)
         p.c(sg, 0, snd, i)
     p.save("tos~.pd")
@@ -277,7 +279,7 @@ def octave_card():
     """[octave_card~ n R1 C11 C21 R2 C12 C22]"""
     p = Patch(1500, 900)
     p.text(20, 10, "octave_card~ n R1 C11 C21 R2 C12 C22: one octave card (identical PCB for n = 3..8). "
-                   "Inlets: 12-ch phase and phase increment of octave 3 (from tos~), 52-ch key window "
+                   f"Inlets: 12-ch phase and phase increment of octave {LO} (from tos~), 52-ch key window "
                    "(key lines in V, from the backplane staircase), six drawbar currents I_D (mA) "
                    "= current one crosspoint of that footage delivers with the key fully down. "
                    "Outlets: card square output and card sine output, in V relative to V_REF.", 160)
@@ -289,7 +291,7 @@ def octave_card():
         p.text(700 + 110 * k, 65, fn)
     # dividers: octave n = wrap(2^(n-3) * phase3)
     lb = p.obj(20, 130, "loadbang")
-    pw = p.obj(20, 160, "expr pow(2, $1-3)")
+    pw = p.obj(20, 160, f"expr pow(2, $1-{LO})")
     p.c(lb, 0, pw, 0)
     mph = p.obj(20, 200, "*~ 1")
     p.c(iph, 0, mph, 0); p.c(pw, 0, mph, 1)
@@ -391,7 +393,7 @@ def engine(rfsum_default):
         dbv.append(ln)
     # key card
     kc_in = p.obj(20, 400, "snake~ in 25", width=200)
-    p.text(20, 370, "key card: 25 key buffers (C4..C6)")
+    p.text(20, 370, f"key card: 25 key buffers ({midi_name(KEYS[0])}..{midi_name(KEYS[-1])})")
     for j, m in enumerate(KEYS):
         x = 20 + 62 * (j % 25)
         kl = p.obj(x, 340 if j % 2 == 0 else 315, f"keyline~ {m} $0")
@@ -401,7 +403,7 @@ def engine(rfsum_default):
     kc_out = p.obj(20, 470, "snake~ out 25", width=200)
     p.c(kc_in, 0, kc_out, 0)
     cards = {}
-    for ci, n in enumerate(range(3, 9)):
+    for ci, n in enumerate(CARDS):
         x = 20 + 260 * ci
         win = p.obj(x, 560, "snake~ in 52", width=30)
         p.text(x, 535, f"key window, card {n}")
@@ -432,7 +434,7 @@ def engine(rfsum_default):
     for oi, label in enumerate(["square", "sine"]):
         x = 20 + 600 * oi
         sn = p.obj(x, 840, "snake~ in 6", width=40)
-        for ci, n in enumerate(range(3, 9)):
+        for ci, n in enumerate(CARDS):
             p.c(cards[n], oi, sn, ci)
         sm = p.obj(x, 870, "else/sum~")
         p.c(sn, 0, sm, 0)
@@ -456,8 +458,8 @@ def engine(rfsum_default):
 
 
 def main_patch():
-    p = Patch(1000, 640, 12)
-    p.text(20, 10, "DIY Divider Organ - realtime model. Play C4..C6 with a MIDI keyboard or the on-screen "
+    p = Patch(1100, 720, 12)
+    p.text(20, 10, f"DIY Divider Organ - realtime model. Play {midi_name(KEYS[0])}..{midi_name(KEYS[-1])} with a MIDI keyboard or the on-screen "
                    "keyboard. Drawbars 0..8. Generated by sim/tools/gen_plugdata.py from the circuit values "
                    "that were verified in LTspice (see sim/README.md).", 120)
     lb = p.obj(20, 70, "loadbang")
@@ -492,6 +494,34 @@ def main_patch():
         p.c(sl, 0, m, 0)
         s = p.obj(x, 430, "s $0-in")
         p.c(m, 0, s, 0)
+    # TOS tune and vibrato (Pico 2 ADC inputs): factor = 2^(tune/1200) * (1 + depth * sin(2 pi rate t)),
+    # recomputed every 1 ms like the firmware (linear vibrato)
+    p.text(700, 215, "TOS (Pico 2): tune +-50 cent, linear vibrato depth (%) and rate (Hz), updated every 1 ms", 40)
+    tune = p.vslider(700, 300, -50, 50, 6350, "tune", "empty")
+    depth = p.vslider(760, 300, 0, 1, 0, "vib %", "empty")
+    rate = p.vslider(820, 300, 3, 9, int(round((6.5 - 3) / 6 * 12700)), "rate", "empty")
+    met = p.obj(700, 450, "metro 1")
+    p.c(lb, 0, met, 0)
+    ph = p.obj(700, 480, "f")
+    p.c(met, 0, ph, 0)
+    tph = p.obj(700, 510, "t f f")
+    p.c(ph, 0, tph, 0)
+    inc = p.obj(780, 510, "+")
+    p.c(tph, 1, inc, 0)
+    rs = p.obj(860, 450, "/ 1000")
+    p.c(rate, 0, rs, 0)
+    p.c(rs, 0, inc, 1)
+    wr = p.obj(780, 540, "wrap")
+    p.c(inc, 0, wr, 0)
+    p.c(wr, 0, ph, 1)
+    ex = p.obj(700, 580, "expr pow(2, $f2/1200) * (1 + $f3/100 * sin(6.28318531*$f1))", 40)
+    p.c(tph, 0, ex, 0)
+    p.c(tune, 0, ex, 1)
+    p.c(depth, 0, ex, 2)
+    tm = p.msg(700, 640, "tune $1")
+    p.c(ex, 0, tm, 0)
+    st = p.obj(700, 670, "s $0-in")
+    p.c(tm, 0, st, 0)
     # output section
     p.text(400, 380, "output: square / sine mix, volume. 2.5 V at the jack = 0 dBFS", 60)
     sel = p.vslider(400, 420, 0, 1, 9900, "sine<->sq", "empty", h=100)
@@ -587,13 +617,13 @@ def all_tests(rfsum=None):
     import json
     scs = json.loads((ROOT / "sim" / "tools" / "scenarios.json").read_text())
     for sc in scs:
-        if sc["name"] != "sys01_each_key":
+        if not sc["name"].startswith("sys01_each_key"):
             test_patch(sc, rfsum=rfsum)
 
 
 if __name__ == "__main__":
     import sys
-    rfsum = float(sys.argv[1]) if len(sys.argv) > 1 else 4700
+    rfsum = float(sys.argv[1]) if len(sys.argv) > 1 else RFSUM
     blsquare(); tos(); keyline(); sk_lowpass(); octave_card(); engine(rfsum); main_patch()
     all_tests()
     print("wrote", OUT)

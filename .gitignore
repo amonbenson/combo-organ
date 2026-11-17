@@ -18,3 +18,6 @@ sim/results/tmp/
 .venv/
 sim/plugdata/*.console.txt
 sim/plugdata/test/*.wav
+*.state
+sim/ltspice/**/*.seg*.cir
+sim/ltspice/run_sims.log
