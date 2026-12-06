@@ -1,0 +1,58 @@
+[package]
+name = "pico-tos"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+members = ["control"]
+
+[lib]
+name = "pico_tos"
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[[bin]]
+name = "tos"
+path = "src/bin/tos.rs"
+test = false
+doctest = false
+
+[[bin]]
+name = "fixed_pitch"
+path = "src/bin/fixed_pitch.rs"
+test = false
+doctest = false
+
+[[bin]]
+name = "pitch_cv_monitor"
+path = "src/bin/pitch_cv_monitor.rs"
+test = false
+doctest = false
+
+[[bin]]
+name = "breadboard"
+path = "src/bin/breadboard.rs"
+test = false
+doctest = false
+
+[dependencies]
+pico-tos-control = { path = "control", features = ["defmt"] }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
+embassy-time = { version = "0.5.1" }
+embassy-rp = { version = "0.10.0", features = ["defmt", "time-driver", "critical-section-impl", "rp235xa", "binary-info", "unstable-pac"] }
+cortex-m = "0.7.8"
+cortex-m-rt = "0.7.6"
+defmt = "1.1.1"
+defmt-rtt = "1.3.0"
+panic-probe = { version = "1.0", features = ["print-defmt"] }
+fixed = "1.31"
+pio = "0.3.0"
+
+# Dev builds are lightly optimized, so that the 1 kHz control loop has the same headroom as in
+# a release build and flashing stays quick. Debug info is kept; it is not flashed.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+debug = 2

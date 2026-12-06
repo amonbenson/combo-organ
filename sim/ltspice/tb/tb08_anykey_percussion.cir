@@ -1,19 +1,22 @@
-* TB08 - "any key down" detector and percussion chain (revision 3)
+* TB08 - any-key detector, first-key envelope and percussion (revision 5)
 * Part A: three key buffers (real KEY_BUFFER), key lines diode-ORed onto ANY
-*   (100k to -12 V) -> ANYKEY_COMP -> Pico input PIN (0 / 3.3 V).
+*   (100k to -12 V) -> ANYKEY_COMP -> ANYN (+10.5 V idle, -10.5 V while a key sounds).
 *   Key A: down 20 ms .. 600 ms; key B: down 300 ms (legato) .. 600 ms;
-*   key A again 800 ms .. 1.0 s.
-* Part B: Pico PWM (36.6 kHz, ideal 0/3.3 V) of the percussion envelope
-*   exp(-(t - 22 ms)/150 ms) (trigger = first key + detector delay + 0.5 ms),
-*   -> PERC_DAC -> DRAWBAR_SUM (2 2/3' drawbar pushed in: wiper 1.946 V)
-*   -> one crosspoint (key held, line at +9.7 V) -> chopper -> mixer.
+*   key A again 700 ms .. 1.0 s (100 ms after the release: recharge of the envelope).
+* Part B: ANYN -> CONTROL (first-key envelope E, PERC switch, follower -> P)
+*   -> 2 2/3' drawbar pot (2.4k / 10k / 2.4k, pushed in) whose bottom end is P
+*   -> NE5532 follower -> bus DB -> one crosspoint (key held, line at +9.7 V)
+*   -> chopper -> mixer. DB2: same pot half out. DB3: DRAWBAR_PERC (the
+*   behavioural model used in the system netlists) at the pushed-in set point.
+*   PERC steps 0 (off) and 1 (on).
 .include ../lib/organ_models.lib
 .include ../lib/organ_blocks.lib
+.param PERC=1
 VP VP 0 12
 VN VN 0 -12
 V33 V33 0 3.3
 * --- part A
-VGA GA 0 PWL(0 0 20m 0 20.01m 1 600m 1 600.01m 0 800m 0 800.01m 1 1000m 1 1000.01m 0)
+VGA GA 0 PWL(0 0 20m 0 20.01m 1 600m 1 600.01m 0 700m 0 700.01m 1 1000m 1 1000.01m 0)
 VGB GB 0 PWL(0 0 300m 0 300.01m 1 600m 1 600.01m 0)
 VGC GC 0 0
 XKA GA KA VP VN KEY_BUFFER
@@ -23,13 +26,25 @@ DA KA ANY 1N4148
 DB KB ANY 1N4148
 DCC KC ANY 1N4148
 RANY ANY VN 100k
-XDET ANY PIN V33 VP VN ANYKEY_COMP
+XDET ANY ANYN VP VN ANYKEY_COMP
 * --- part B
-VSAW SAW 0 PULSE(0 1 0 27.3u 1n 1n 27.32u)
-BPWM PWM 0 V=3.3*(V(SAW) < (time > 22m ? exp(-(time-22m)/150m) : 0))
-XDAC PWM VPERC VP VN PERC_DAC
-VW W 0 1.946
-XSUM W VPERC DB VP VN DRAWBAR_SUM
+XCTL ANYN V33 P N E T S VP VN CONTROL PERC={PERC} DEPTH=0
+* 2 2/3' drawbar pot with its bottom end at P: pushed in (wiper at the bottom)
+RP1 VP PT 2.4k
+RP2 PT W 10k
+RP3 W PB 1m
+RP4 PB P 2.4k
+XF W DB VP VN DB NE5532
+* the same drawbar half out
+RQ1 VP QT 2.4k
+RQ2 QT W2 5k
+RQ3 W2 QB 5k
+RQ4 QB P 2.4k
+XF2 W2 DB2 VP VN DB2 NE5532
+* behavioural model at the pushed-in set point (12 V * 2.4/14.8)
+VSET VSET 0 1.9459
+XDP VSET P DB3 VP VN DRAWBAR_PERC
+* one crosspoint of a held key on the 2 2/3' bus, chopper, mixer
 Vref VREF 0 2.45
 VKH KH 0 9.7
 VSQ SQi 0 PULSE(0 12 0 40n 40n {0.5/392-40n} {1/392})
@@ -37,6 +52,7 @@ RSQ SQi SQ 300
 XCP DB KH L CROSSPOINT
 XCH L SQ MIX CHOPPER CL=220p
 XMX MIX VREF OUT VP VN MIXER
-.tran 0 1.1 0 0.25u
-.save V(ANY) V(PIN) V(KA) V(KB) V(XDET:CO) V(VPERC) V(DB) V(OUT) V(PWM)
+.step param PERC list 0 1
+.tran 0 1.2 0 0.25u
+.save V(ANY) V(ANYN) V(KA) V(KB) V(E) V(P) V(DB) V(DB2) V(DB3) V(OUT)
 .end

@@ -94,15 +94,19 @@ def pico_plan(a4: float = A4, f_sys: float = F_SYS):
     return out
 
 
-# ------------------------------------------------------------- revision 3
-# "any key down" detector -> Pico 2 input; the Pico generates the percussion envelope
-# (PWM DAC) and delays the vibrato.
-ANYKEY_TH = 3.0          # V on the key line (comparator threshold = where a tone starts)
+# ------------------------------------------------------------- revision 5
+# Control block on the master card (one TL074 + one NPN): the any-key detector output ANYN
+# charges the first-key envelope E, which drives the percussion (P lifts the bottom of the
+# 2 2/3' drawbar pot) and releases the vibrato shunt; the triangle LFO is AC-coupled onto the
+# pitch CV N, the Pico's only analog input. Values below = LTspice tb08 / tb13 results, used
+# by the behavioural models (plugdata).
 PERC_FOOT = "223"        # percussion on the 2 2/3' bus (3rd harmonic), hard-wired
-PERC_A = 7.8             # V added to the bus at the trigger (PERC_DAC full scale, LTspice tb08)
-PERC_TAU = 0.150         # s, fast decay, hard-wired
-VIB_DELAY = 0.300        # s after the first key press before the vibrato starts
-VIB_FADE = 0.200         # s fade-in of the vibrato depth
+PERC_A = 7.8             # V added to the pushed-in 2 2/3' bus at the trigger (VSET + P (12 - VSET) / 12)
+PERC_TAU = 0.150         # s, first-key envelope decay (RD = 100k, CE = 2.2 uF; tb08: 156 ms)
+VIB_DELAY = 0.300        # s after the first key press before the vibrato starts (tb13: 10 % at 316 ms)
+VIB_FADE = 0.200         # s fade-in of the vibrato depth (tb13: 90 % at 528 ms)
+PICO_ADC_REFERENCE = 3.3  # V, ADC full scale = the Pico's 3.3 V (ratiometric tune pot)
+PITCH_CV_SPAN = 150      # cent over the ADC range: pitch = (N / 3.3 V - 0.5) * 150 cent
 # overdrive stage (one per master output, revision 3b): two J201 common-source stages
 # ("triode-like"), DRIVE = dual-gang pot: JFET input level gw = OD_GMAX * 10^(-OD_RANGE (1-DRIVE))
 # and a linear dry/wet crossfade; JFET path scaled by 1/(OD_GMAX * OD_GAIN); cabinet = 2nd-order

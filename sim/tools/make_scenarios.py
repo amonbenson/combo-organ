@@ -69,7 +69,17 @@ sc.append({"name": "demo_d_percussion", "tstop": "2.25",
            "description": "Audio demo: percussion (3rd harmonic, fast) with drawbars 16' 8'; C4 E4 G4 staccato, "
                           "legato C5-B4-A4 (one trigger), chord C3 G3 C4",
            "notes": D, "drawbars": [[0, {"16": 1, "8": 1}]], "percussion": True,
-           "extra_saves": ["XMASTER:VPERC", "DB223", "PWM"]})
+           "extra_saves": ["DB223"]})
+
+# Vibrato with delay: short notes stay dry, the held chord gets the vibrato after ~0.3 s.
+# The TOS follows the pitch CV (TOS_VCO), so the vibrato is in the audio.
+E = [[C4, 0.05, 0.20], [C4 + 4, 0.30, 0.45], [C4 + 7, 0.55, 0.70]] + chord([C4, C4 + 4, C4 + 7, C5], 0.85, 2.45)
+sc.append({"name": "demo_e_vibrato", "tstop": "2.60",
+           "description": "Audio demo: delayed vibrato and percussion, drawbars 16' 8' 4'; staccato C4 E4 G4 "
+                          "(no vibrato), then the chord C4 E4 G4 C5 held 1.6 s (vibrato fades in after ~0.3 s)",
+           "notes": E, "drawbars": [[0, {"16": 1, "8": 1, "4": 0.6}]], "percussion": True,
+           "vibrato": {"rate": 0.6, "depth": 1, "delay": True}, "pitch_cv": True,
+           "extra_saves": ["DB223", "T0"]})
 
 # Ideal divider outputs (2x faster) everywhere except the smoke test and sys02, which keep the
 # real CD4013 chain as the system-level check of the divider wiring.

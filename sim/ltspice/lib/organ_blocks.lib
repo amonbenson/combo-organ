@@ -145,62 +145,97 @@ RL OUT 0 10k
 .ends SUMMER6
 
 * =====================================================================
-* Revision 3 additions: "any key down" detector, percussion, overdrive
+* Revision 5: the Pico 2 reads one pitch CV; any-key detector, percussion,
+* vibrato and vibrato delay are analog (key card + master card control block)
 * =====================================================================
 
 * ---------------------------------------------------------------------
 * Any-key detector (key card): the key lines are diode-ORed onto ANY
 * (1N4148 anode at each key line, 100k to -12 V; generated in KEY_CARD).
-* This block is the comparator: spare TL074 section, threshold 3.0 V
-* (30k/10k from +12 V) = where a tone starts to sound, hysteresis ~0.6 V
-* (10k / 330k). Output +-10.5 V -> 47k -> Pico GPIO with clamp diodes to
-* 3V3 and GND and 100k to GND (0 / 3.3 V logic level at PIN).
-* (revised after tb08: series diode + 47k/22k divider -> 0 / 3.16 V; the
-*  clamp-diode version reached 3.8 V, above the RP2350 absolute maximum)
+* Comparator = spare TL074 section, inverting: ANY on (-), threshold on (+)
+* = 30k/10k from +12 V (3.0 V) with 330k from the output (hysteresis):
+* 3.17 V rising, 2.70 V falling. ANYN = +10.5 V while no key sounds,
+* -10.5 V while a key sounds; it runs over the backplane to the master card.
 * ---------------------------------------------------------------------
-.subckt ANYKEY_COMP ANY PIN V33 VP VN
+.subckt ANYKEY_COMP ANY ANYN VP VN
 RTH1 VP TH 30k
 RTH2 TH 0 10k
-CTH TH 0 10n
-RIN ANY H 10k
-RHY CO H 330k
-X1 H TH VP VN CO TL07X
-* Pico interface: diode blocks the negative swing, 47k/22k divider -> 0 / 3.16 V
-DO CO P1 1N4148
-RO P1 PIN 47k
-RPD PIN 0 22k
-DC1 PIN V33 1N4148
+RHY ANYN TH 330k
+X1 TH ANY VP VN ANYN TL07X
 .ends ANYKEY_COMP
 
 * ---------------------------------------------------------------------
-* Percussion DAC (master card): Pico 2 PWM output (0/3.3 V, 36.6 kHz,
-* 12 bit) -> 2-pole RC low-pass (10k/33n twice, ~480 Hz) -> TL074
-* non-inverting gain 1 + 15k/10.5k = 2.43 -> VPERC 0 .. 8 V.
+* Control block (master card): first-key envelope, percussion, LFO,
+* vibrato delay and the pitch CV for the Pico 2 ADC (GP26).
+*
+* First-key envelope E: ANYN charges C_E through R_C and a diode while no
+* key sounds (~9.4 V); from the first key on the diode blocks and C_E
+* decays through R_D and the vibrato-delay base resistor (tau ~ 150 ms).
+* It recharges only when all keys are up again (single trigger).
+* Percussion: PERC switch (E or GND) -> follower -> P, the bottom end of
+* the 2 2/3' drawbar pot (see DRAWBAR_PERC).
+* LFO: integrator (R_I + rate pot, 1u) + Schmitt trigger (47k/100k):
+* triangle T +-4.9 V, 3.4 .. 9.5 Hz. RATE 0 = slowest.
+* Vibrato: depth pot (10k lin) on T, wiper -> R_A -> S -> 1u -> N.
+* Vibrato delay: NPN shunts S to GND while its base current, fed from E
+* through R_B, lasts (VIB DELAY switch: R_B to the base or to GND).
+* Pitch CV N: Pico 3.3 V -> 2.4k -> 10k lin tune pot -> 2.4k -> GND,
+* wiper -> 22k -> N, 100n to GND. Firmware: cents = (N/3.3 - 0.5) * 150.
+* Ports E, T, S are brought out for the testbenches (LTspice 17 for macOS
+* saves no subcircuit node voltages by default).
 * ---------------------------------------------------------------------
-.subckt PERC_DAC PWM VPERC VP VN
-R1 PWM F1 10k
-C1 F1 0 33n
-R2 F1 F2 10k
-C2 F2 0 33n
-X1 F2 N VP VN VPERC TL07X
-RF VPERC N 15k
-RG N 0 10.5k
-.ends PERC_DAC
+.subckt CONTROL ANYN V33 P N E T S VP VN params: RATE=0.5 DEPTH=1 TUNE=0.5 PERC=1 DELAY=1
++ RC=4.7k CE=2.2u RD=100k RB=220k RA=300k
+* first-key envelope
+RC ANYN C1 {RC}
+DC C1 E 1N4148
+CE E 0 {CE}
+RD E 0 {RD}
+* percussion follower
+RPS1 E PS {if(PERC,1m,1T)}
+RPS2 PS 0 {if(PERC,1T,1m)}
+XP PS P VP VN P TL07X
+* LFO: integrator + Schmitt trigger
+RI Q I {56k+100k*(1-RATE)}
+CI I T 1u
+XI 0 I VP VN T TL07X
+R1S T SP 47k
+R2S Q SP 100k
+XS SP 0 VP VN Q TL07X
+* depth pot and vibrato-delay shunt
+RDT T W {10k*(1-DEPTH)+1m}
+RDB W 0 {10k*DEPTH+1m}
+RA W S {RA}
+QS S B 0 2N3904
+RB E BS {RB}
+RBD1 BS B {if(DELAY,1m,1T)}
+RBD2 BS 0 {if(DELAY,1T,1m)}
+CC S N 1u
+* tune pot and pitch CV
+RT1 V33 TT 2.4k
+RTT TT TW {10k*(1-TUNE)+1m}
+RTB TW TB {10k*TUNE+1m}
+RT2 TB 0 2.4k
+RT TW N 22k
+CF N 0 100n
+* start the LFO off its unstable balance point, as noise does at power-up
+.ic V(T)=1
+.ends CONTROL
 
 * ---------------------------------------------------------------------
-* Summing drawbar buffer (master card, 2 2/3' drawbar): the usual NE5532
-* wiper follower, then a gain-2 summer of two low-impedance sources
-* (2 x 10k into +, 10k/10k feedback): VBUS = VSET + VPERC.
-* VSET = pot wiper voltage (DRAWBAR_CV convention), VPERC from PERC_DAC.
+* 2 2/3' drawbar with percussion (master card): the bottom end of the pot
+* network goes to the percussion voltage P instead of GND, so
+* wiper = VSET + P * (12 V - VSET) / 12 V, where VSET is the wiper voltage
+* with P = 0 (DRAWBAR_CV convention). NE5532 follower as for every drawbar.
 * ---------------------------------------------------------------------
-.subckt DRAWBAR_SUM VSET VPERC DB VP VN
-X0 VSET W VP VN W NE5532
-RA W S 10k
-RB VPERC S 10k
-X1 S N VP VN DB NE5532
-RF DB N 10k
-RG N 0 10k
-.ends DRAWBAR_SUM
+.subckt DRAWBAR_PERC VSET P DB VP VN
+BW W 0 V=V(VSET)+V(P)*(12-V(VSET))/12
+X1 W DB VP VN DB NE5532
+.ends DRAWBAR_PERC
+
+* =====================================================================
+* Revision 3b: overdrive (removed from the signal path in revision 4)
+* =====================================================================
 
 * ---------------------------------------------------------------------
 * Overdrive ("tube" preamp + cabinet, master card, one per output) - rev. 3b

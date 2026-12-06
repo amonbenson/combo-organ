@@ -6,13 +6,15 @@ simulated OVERDRIVE stage (LTspice wavefile source) and the stage output is writ
 Scale: 2.5 V = 0 dBFS in and out (same as make_audio.py). Netlists go to
 sim/ltspice/tb/render/ (not versioned); WAVs to sim/results/audio/<demo>_sine_drive<d>.wav.
 """
-import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from ltspice import run  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 AUD = ROOT / "sim" / "results" / "audio"
 REN = ROOT / "sim" / "ltspice" / "tb" / "render"
-LTSPICE = r"C:\Program Files\ADI\LTspice\LTspice.exe"
 
 
 def render(demo, drive, tag="sine"):
@@ -41,7 +43,7 @@ EOUT O2 0 OUT 0 0.4
 .save V(O2)
 .end
 """)
-    subprocess.run([LTSPICE, "-b", cir.name], cwd=REN, check=True)
+    run(cir)
     print("wrote", out.relative_to(ROOT))
 
 

@@ -6,20 +6,81 @@ Firmware for the TOS on the master card: a Raspberry Pi Pico 2 (RP2350) that gen
 [`sim/tools/organ_spec.py`](../../sim/tools/organ_spec.py) (`python sim/tools/organ_spec.py`
 prints it).
 
-Interface:
+Written in Rust with [Embassy](https://embassy.dev). Architecture, glossary and coding
+conventions: [AGENTS.md](AGENTS.md).
+
+## Interface
 
 | Item | Specification |
 | --- | --- |
 | Clock | 12 MHz crystal, PLL to 150 MHz |
-| Note outputs | 12 GPIOs (e.g. GP0–GP11), one PIO state machine each, 50 % duty, f = 150 MHz / (2 N) |
-| Pitch update | `pull noblock`: a new half-period N takes effect at the next edge (glitch-free) |
-| Tune | potentiometer on an ADC input, ±50 cent |
-| Vibrato | linear, f · (1 + k · vib), from depth/rate potentiometers or an external CV on the ADC, recomputed at about 1 kHz |
+| Note outputs | GP0–GP11 = C8–B8, one PIO state machine each, 50 % duty, f = 150 MHz / (2 N) |
+| Pitch update | `pull noblock`: a new half period N takes effect at the next rising edge (glitch-free) |
+| Pitch CV | GP26 (ADC0), 0–3.3 V from the control block on the master card (tune + delayed vibrato); pitch = (V / 3.3 V − 0.5) · 150 cent, exponential; read (8 conversions averaged) and applied every 1 ms |
 | Output stage | 3 × CD40109B (V_CC 3.3 V, V_DD +12 V digital) → 0–12 V raw squares to slot 3 |
-| Any-key input | GPIO from the any-key detector on the key card (0 / 3.16 V): high while any key sounds |
-| Percussion | on the rising edge of the any-key input (PERC switch on): PWM output (12 bit, 36.6 kHz) at full duty, decaying exp(−t/150 ms), updated every 1 ms; the percussion DAC on the master card filters and scales it to 0–7.8 V |
-| Vibrato delay | VIB DELAY switch on: vibrato depth 0 for 300 ms after the any-key rising edge, 200 ms fade-in, back to 0 when all keys are up |
-| Switches | PERC and VIB DELAY: GPIOs with pull-ups |
+| Status LED | GP25 (on the Pico), lit while the notes run |
 | Power | VSYS +5 V from the master card, GND to DGND |
 
-Not written yet. The behaviour above is modelled in `sim/plugdata/pico_fw.pd` (playable) and, for the percussion PWM, in the LTspice system netlists (`BPWM`).
+Since revision 5 the Pico has a single analog input. Vibrato (triangle LFO), vibrato delay,
+percussion and the any-key detector are analog circuits on the master card (design
+document, Section 5 and revision 5); the LFO is AC-coupled onto the tune divider, so tune and
+vibrato reach the Pico as one voltage. The tune divider runs from the Pico's 3.3 V, which is
+also the ADC reference, so the pitch does not drift with the 3.3 V rail.
+
+## Programs
+
+| Program | Purpose |
+| --- | --- |
+| `tos` | the firmware for the organ (master card) |
+| `fixed_pitch` | bench test: every note at A = 440 Hz, ignoring the pitch CV; logs the frequency plan |
+| `pitch_cv_monitor` | bench test of the control block: logs the pitch CV in volts and cents ten times a second; no notes |
+| `breadboard` | the breadboard prototype's tone generator (below) |
+
+### Breadboard prototype
+
+The breadboard (`hardware/kicad/organ`) has no CD4013 dividers, so the `breadboard` program
+outputs the tones themselves at 3.3 V into the TL074 level shifters:
+
+| Pin | Tone | Made by |
+| --- | --- | --- |
+| GP16 | C4 261.63 Hz | PIO octave divider of GP17 |
+| GP17 | C5 523.25 Hz | PIO octave divider of GP18 |
+| GP18 | C6 1046.50 Hz | note generator |
+| GP19 | dummy tone 1 (C5) | PIO octave divider of GP18 |
+| GP20 | dummy tone 2 (G5 783.99 Hz) | note generator |
+| GP26 | pitch CV | 10k/10k divider from 3V3 (fixed, untuned) or the control block prototype |
+
+A separate program rather than a feature flag: the breadboard uses other pins, other notes
+and an extra PIO program, and both images stay plain to flash (`cargo run --release --bin
+breadboard`). The octave dividers toggle on every rising edge of the octave above, like a
+CD4013 chain, so the octaves are in phase and follow the pitch CV together.
+
+## Build and flash
+
+Requires Rust with the `thumbv8m.main-none-eabihf` target and
+[probe-rs](https://probe.rs) for a debug probe on the Pico's SWD pins.
+
+```bash
+rustup target add thumbv8m.main-none-eabihf
+```
+
+```bash
+cargo run --release --bin tos          # the organ
+```
+
+```bash
+cargo run --release --bin breadboard   # the breadboard prototype
+```
+
+Host tests of the control logic (replace the target with your host triple):
+
+```bash
+cargo test -p pico-tos-control --target aarch64-apple-darwin
+```
+
+## Status
+
+Builds, and the control logic passes its host tests; the computed half periods match the
+design document's frequency plan exactly. Not yet run on hardware. The plugdata model
+(`sim/plugdata/pico_fw.pd`) still models the revision-3 firmware (digital vibrato and
+percussion).

@@ -823,9 +823,71 @@
   ],
   "percussion": true,
   "extra_saves": [
-   "XMASTER:VPERC",
+   "DB223"
+  ],
+  "fast_dividers": true
+ },
+ {
+  "name": "demo_e_vibrato",
+  "tstop": "2.60",
+  "description": "Audio demo: delayed vibrato and percussion, drawbars 16' 8' 4'; staccato C4 E4 G4 (no vibrato), then the chord C4 E4 G4 C5 held 1.6 s (vibrato fades in after ~0.3 s)",
+  "notes": [
+   [
+    60,
+    0.05,
+    0.2
+   ],
+   [
+    64,
+    0.3,
+    0.45
+   ],
+   [
+    67,
+    0.55,
+    0.7
+   ],
+   [
+    60,
+    0.85,
+    2.45
+   ],
+   [
+    64,
+    0.85,
+    2.45
+   ],
+   [
+    67,
+    0.85,
+    2.45
+   ],
+   [
+    72,
+    0.85,
+    2.45
+   ]
+  ],
+  "drawbars": [
+   [
+    0,
+    {
+     "16": 1,
+     "8": 1,
+     "4": 0.6
+    }
+   ]
+  ],
+  "percussion": true,
+  "vibrato": {
+   "rate": 0.6,
+   "depth": 1,
+   "delay": true
+  },
+  "pitch_cv": true,
+  "extra_saves": [
    "DB223",
-   "PWM"
+   "T0"
   ],
   "fast_dividers": true
  }

@@ -21,30 +21,15 @@ Progress goes to stdout and to sim/ltspice/run_sims.log.
 from __future__ import annotations
 
 import argparse
-import ctypes
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
 
-LTSPICE = r"C:\Program Files\ADI\LTspice\LTspice.exe"
+sys.path.insert(0, str(Path(__file__).parent))
+from ltspice import free_gb, popen  # noqa: E402
+
 LOG = Path(__file__).resolve().parents[1] / "ltspice" / "run_sims.log"
-
-
-class MEMORYSTATUSEX(ctypes.Structure):
-    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-
-
-def free_gb() -> float:
-    m = MEMORYSTATUSEX()
-    m.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-    return m.ullAvailPhys / 2 ** 30
 
 
 def log(msg):
@@ -112,6 +97,9 @@ def main():
     ap.add_argument("--start-gb", type=float, default=6.0)
     ap.add_argument("--floor-gb", type=float, default=3.0)
     a = ap.parse_args()
+    if sys.platform == "darwin" and a.segment:
+        log("LTspice for macOS has no .savestate: running unsegmented (no resume)")
+        a.segment = 0
 
     queue = []
     for c in a.netlists:
@@ -167,8 +155,7 @@ def main():
             seg = job["segs"][0]
             for f in (seg[1], seg[0].with_suffix(".raw")):
                 f.unlink(missing_ok=True)
-            proc = subprocess.Popen([LTSPICE, "-b", seg[0].name], cwd=seg[0].parent,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = popen(seg[0])
             running.append({"job": job, "proc": proc, "seg": seg, "started": time.time()})
             k = job["total"] - len(job["segs"]) + 1
             log(f"{job['name']}: start segment {k}/{job['total']} (free RAM {free_gb():.1f} GB, {len(running)} running)")

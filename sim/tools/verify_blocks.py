@@ -8,7 +8,6 @@ Writes sim/results/block_results.md and exits non-zero on any FAIL.
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +15,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from ltraw import RawRead, tone_amplitude  # noqa: E402
+import ltspice  # noqa: E402
 from organ_spec import CARDS, TOP_CARD, TOS_OCT, pico_plan  # noqa: E402
 
 FA, FB = 261.626, 2637.02      # tb02: tone A = C4, tone B = E7 (highest tone of the organ)
@@ -23,7 +23,6 @@ FA, FB = 261.626, 2637.02      # tb02: tone A = C4, tone B = E7 (highest tone of
 ROOT = Path(__file__).resolve().parents[2]
 TB = ROOT / "sim" / "ltspice" / "tb"
 RES = ROOT / "sim" / "results"
-LTSPICE = r"C:\Program Files\ADI\LTspice\LTspice.exe"
 
 rows: list[tuple[str, str, str, bool]] = []
 
@@ -33,7 +32,7 @@ def check(tb, what, value, ok):
 
 
 def run(name):
-    subprocess.run([LTSPICE, "-b", f"{name}.cir"], cwd=TB, check=True)
+    ltspice.run(TB / f"{name}.cir")
     log = (TB / f"{name}.log").read_bytes().replace(b"\x00", b"").decode("latin-1")
     if "rror" in log and "Total elapsed" not in log:
         raise RuntimeError(f"{name}: {log}")
@@ -160,45 +159,121 @@ def tb07():
     check("TB07", "output high-pass corner", f"{fc:.1f} Hz", 14 < fc < 18)
 
 
+def tone_level(t, out, start, frequency=392, length=0.02):
+    """Level of the 392 Hz tone at the mixer output in a window, dB re one full crosspoint."""
+    window = (t > start) & (t < start + length)
+    y = out[window] - out[window].mean()
+    hann = np.hanning(len(y))
+    amplitude = 2 * abs(np.sum(y * hann * np.exp(-2j * np.pi * frequency * t[window]))) / np.sum(hann)
+    return 20 * np.log10(amplitude / (4 / np.pi * 0.5 * 1.5e3 * 134e-6) + 1e-12)
+
+
 def tb08():
+    """Any-key detector, first-key envelope and percussion (revision 5)."""
     r = raw("tb08_anykey_percussion")
-    t = r["time"]
-    pin, ka = r["V(pin)"], r["V(ka)"]
+    off, on = r.steps()          # PERC 0, PERC 1 (LTspice sorts the step list)
+    t, anyn = r["time"][on], r["V(anyn)"][on]
     cross = lambda sig, th, t0, up=True: t[(t > t0) & ((sig > th) if up else (sig < th))][0]
-    lo, hi = np.percentile(pin, 1), np.percentile(pin, 99)
-    check("TB08", "detector output at the Pico input (low / high)", f"{lo:.2f} / {hi:.2f} V (RP2350: VIH 2.0 V, max 3.6 V)",
-          lo < 0.5 and 2.5 < hi < 3.4)
-    d_on = cross(pin, 1.65, 0) - 0.020
-    d_off = cross(pin, 1.65, 0.6, False) - 0.600
+    hi, lo = np.percentile(anyn, 99), np.percentile(anyn, 1)
+    check("TB08", "detector output ANYN (no key / key sounding)", f"{hi:+.2f} / {lo:+.2f} V", hi > 9 and lo < -9)
+    d_on = cross(anyn, 0, 0, False) - 0.020
+    d_off = cross(anyn, 0, 0.6) - 0.600
     check("TB08", "detector delay: key press / release of the last key", f"{d_on*1e3:.2f} ms / {d_off*1e3:.1f} ms",
           d_on < 4e-3 and d_off < 20e-3)
-    leg = pin[(t > 0.25) & (t < 0.6)].min() > 1.65
-    re = cross(pin, 1.65, 0.79) - 0.8
-    check("TB08", "single trigger: legato key keeps the detector high, new key after release retriggers",
-          f"legato held: {leg}, retrigger after {re*1e3:.2f} ms", leg and re < 4e-3)
-    vp, db = r["V(vperc)"], r["V(db)"]
-    check("TB08", "percussion DAC full scale / bus before trigger (wiper 1.946 V)",
-          f"{vp.max():.2f} V / {db[(t > 0.01) & (t < 0.02)].mean():.3f} V", 7.5 < vp.max() < 8.3 and abs(db[(t > 0.01) & (t < 0.02)].mean() - 1.946) < 0.02)
-    i0 = t > 0.022
-    rise = t[i0][np.argmax(vp[i0] > 0.9 * vp.max())] - 0.022
-    tu = np.arange(0.09, 0.11, 1 / 2e6)
-    yu = np.interp(tu, t, db)
-    yu = yu - np.polyval(np.polyfit(tu, yu, 2), tu)
-    Y = np.abs(np.fft.rfft(yu * np.hanning(len(yu)))) * 4 / len(yu)
-    f = np.fft.rfftfreq(len(yu), 1 / 2e6)
-    rip = Y[(f > 30e3) & (f < 40e3)].max()
-    check("TB08", "percussion attack (to 90 %) / PWM ripple (36.6 kHz) on the bus at 100 ms", f"{rise*1e3:.2f} ms / {rip*1e3:.2f} mV",
-          rise < 3e-3 and rip < 2e-3)
-    out = r["V(out)"]
-    def lvl(a):
-        ww = (t > a) & (t < a + 0.02)
-        y = out[ww] - out[ww].mean()
-        tt = t[ww]
-        win = np.hanning(len(y))
-        return 20 * np.log10(2 * abs(np.sum(y * win * np.exp(-2j * np.pi * 392 * tt))) / np.sum(win) / (4 / np.pi * 0.5 * 1.5e3 * 134e-6))
-    lv = [lvl(a) for a in (0.025, 0.1, 0.2, 0.3)]
+    legato = anyn[(t > 0.25) & (t < 0.6)].max() < 0
+    retrigger = cross(anyn, 0, 0.69, False) - 0.7
+    check("TB08", "single trigger: legato key keeps ANYN low, a new key after the release retriggers",
+          f"legato held: {legato}, retrigger after {retrigger*1e3:.2f} ms", legato and retrigger < 4e-3)
+    e, p = r["V(e)"][on], r["V(p)"][on]
+    at = lambda sig, x: np.interp(x, t, sig)
+    e_idle, e_trigger = at(e, 0.019), at(e, 0.020 + d_on)
+    tau = 0.1 / np.log(e_trigger / at(e, 0.120 + d_on))
+    check("TB08", "first-key envelope E: idle level / decay time constant (first 100 ms)",
+          f"{e_idle:.2f} V / {tau*1e3:.0f} ms", 8.8 < e_idle < 9.8 and 0.13 < tau < 0.17)
+    e_retrigger = at(e, 0.7 + retrigger)
+    check("TB08", "recharge: E when a key goes down 100 ms after all keys were up",
+          f"{e_retrigger:.2f} V ({100 * e_retrigger / e_idle:.0f} % of idle)", e_retrigger > 0.9 * e_idle)
+    check("TB08", "legato: E at the end of the legato phrase (590 ms, no second trigger)",
+          f"{at(e, 0.59)*1e3:.0f} mV", at(e, 0.59) < 0.5)
+    check("TB08", "percussion follower P follows E (worst difference)",
+          f"{1e3 * np.abs(p - e)[t > 0.01].max():.1f} mV", np.abs(p - e)[t > 0.01].max() < 0.05)
+    db, db2, db3 = r["V(db)"][on], r["V(db2)"][on], r["V(db3)"][on]
+    check("TB08", "2 2/3' bus with no key (pushed in / half out): pot bottom lifted by P",
+          f"{at(db, 0.019):.2f} V / {at(db2, 0.019):.2f} V", at(db, 0.019) > 9.4)
+    model_error = np.abs(db3 - db)[t > 0.01].max()
+    check("TB08", "behavioural DRAWBAR_PERC (system netlists) vs the real pot network (NE5532 model: 300k input resistance)",
+          f"{model_error*1e3:.1f} mV worst", model_error < 0.1)
+    out = r["V(out)"][on]
+    idle = tone_level(t, out, 0.0, length=0.019)
+    levels = [tone_level(t, out, a) - idle for a in (0.025, 0.1, 0.2, 0.3)]
     check("TB08", "2 2/3' tone with percussion (drawbar pushed in) at 25 / 100 / 200 / 300 ms",
-          " / ".join(f"{v:.1f}" for v in lv) + " dB re one full crosspoint", lv[0] > -3 and lv[1] < lv[0] and lv[3] < -30)
+          " / ".join(f"{v:.1f}" for v in levels) + f" dB re the full-bus tone ({idle:.1f} dB re one full crosspoint)",
+          levels[0] > -1.5 and levels[1] < levels[0] and levels[3] < -25)
+    t_off, db_off, out_off = r["time"][off], r["V(db)"][off], r["V(out)"][off]
+    quiet = tone_level(t_off, out_off, 0.025)
+    check("TB08", "PERC off: bus at the wiper voltage / tone of the pushed-in drawbar",
+          f"{db_off[t_off > 0.01].max():.3f} V / {quiet:.0f} dB", abs(db_off[t_off > 0.01].max() - 1.946) < 0.05 and quiet < -60)
+
+
+def lfo_frequency(t, triangle, start, stop):
+    window = (t > start) & (t < stop)
+    rising = np.where(np.diff(np.sign(triangle[window])) > 0)[0]
+    crossings = t[window][rising]
+    return 1 / np.mean(np.diff(crossings))
+
+
+def vibrato_profile(t, cents, period, step=1e-4):
+    """Uniform time axis, cents, running peak-to-peak and running mean over one LFO period."""
+    from numpy.lib.stride_tricks import sliding_window_view
+    uniform_time = np.arange(0, t[-1], step)
+    uniform_cents = np.interp(uniform_time, t, cents)
+    n = int(period / step)
+    windows = sliding_window_view(uniform_cents, n)
+    peak_to_peak = np.full_like(uniform_cents, np.nan)
+    peak_to_peak[n // 2:n // 2 + len(windows)] = windows.max(1) - windows.min(1)
+    running_mean = np.convolve(uniform_cents, np.ones(n) / n, mode="same")
+    return uniform_time, uniform_cents, peak_to_peak, running_mean
+
+
+def tb13():
+    """LFO, vibrato delay and pitch CV (revision 5)."""
+    r = raw("tb13_vibrato_pitch_cv")
+    steps = r.steps()
+    signal = lambda name, k: r[name][steps[k]]
+    times = [r["time"][s] for s in steps]
+    cents = [(signal("V(n)", k) / 3.3 - 0.5) * 150 for k in range(len(steps))]
+    fast = lfo_frequency(times[0], signal("V(t)", 0), 1.5, 2.2)
+    slow = lfo_frequency(times[1], signal("V(t)", 1), 1.0, 2.2)
+    amplitude = signal("V(t)", 0)[times[0] > 1.5].max()
+    check("TB13", "LFO rate at the stops of the RATE pot / triangle amplitude",
+          f"{slow:.2f} .. {fast:.2f} Hz / +-{amplitude:.2f} V", 2.8 < slow < 3.8 and 8.5 < fast < 10.5 and 4.4 < amplitude < 5.4)
+    key_down = 0.6
+    for k, label in ((0, "fastest"), (1, "slowest")):
+        frequency = fast if k == 0 else slow
+        tu, cu, pp, mean = vibrato_profile(times[k], cents[k], 1 / frequency)
+        full = np.nanmedian(pp[(tu > 1.6) & (tu < 2.1)])
+        idle = np.ptp(cu[(tu > 0.3) & (tu < key_down)])
+        start = tu[np.argmax((pp > 0.1 * full) & (tu > key_down))] - key_down
+        complete = tu[np.argmax((pp > 0.9 * full) & (tu > key_down))] - key_down
+        fade = (tu > key_down) & (tu < 2.0)
+        shift = np.abs(mean[fade] - mean[(tu > 0.3) & (tu < key_down)].mean()).max()
+        check("TB13", f"vibrato ({label} LFO): full depth / residual with no key",
+              f"+-{full / 2:.1f} cent / {idle:.2f} cent p-p", 15 < full / 2 < 19 and idle < 0.5)
+        check("TB13", f"vibrato delay ({label} LFO): 10 % / 90 % of full depth after the first key; pitch shift during the fade",
+              f"{start*1e3:.0f} ms / {complete*1e3:.0f} ms; {shift:.2f} cent", 0.25 < start < 0.4 and complete < 0.7 and shift < 3)
+        again = np.ptp(cu[(tu > 2.4) & (tu < 2.6)])
+        check("TB13", f"vibrato delay ({label} LFO) restarts after 150 ms with all keys up: vibrato 50 .. 250 ms after the new key",
+              f"{again:.2f} cent p-p", again < 0.1 * full)
+    tu, cu, pp, mean = vibrato_profile(times[2], cents[2], 1 / 6.0)
+    idle_vibrato = np.nanmedian(pp[(tu > 0.3) & (tu < 0.6)])
+    check("TB13", "VIB DELAY off: vibrato also with no key", f"+-{idle_vibrato / 2:.1f} cent", idle_vibrato / 2 > 15)
+    left, right = cents[3][times[3] > 1].mean(), cents[4][times[4] > 1].mean()
+    flat = max(np.ptp(cents[k][times[k] > 1.5]) for k in (3, 4))
+    check("TB13", "tune range (DEPTH 0) / pitch CV change from the shunt switching (keys down and up)",
+          f"{left:+.1f} .. {right:+.1f} cent / {flat:.2f} cent p-p", -53 < left < -47 and 47 < right < 53 and flat < 0.5)
+    n_extreme = signal("V(n)", 5)[times[5] > 0.3]
+    check("TB13", "pitch CV with tune at the right stop and full vibrato (ADC range 0 .. 3.3 V)",
+          f"{n_extreme.min():.2f} .. {n_extreme.max():.2f} V", n_extreme.max() < 3.25 and n_extreme.min() > 0.05)
 
 
 def tb09():
@@ -308,23 +383,36 @@ def tb12():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-run", action="store_true")
+    ap.add_argument("--only", help="comma-separated testbench prefixes, e.g. tb08,tb13: run and check only "
+                    "these and keep the other rows of the existing results file")
     a = ap.parse_args()
     names = ["tb01_crosspoint_dc", "tb02_chopper_tran", "tb02b_toneode_cap", "tb03_key_buffer",
              "tb04_drawbar_vref", "tb05_sine_filter_ac", "tb05b_sine_filter_mc", "tb06_divider_chain",
              "tb07_master_summer", "tb08_anykey_percussion", "tb09_overdrive",
-             "tb10_output_ac", "tb10b_output_thd", "tb10c_output_mute", "tb12_psu_filter", "tb12b_psu_step"]
+             "tb10_output_ac", "tb10b_output_thd", "tb10c_output_mute", "tb12_psu_filter", "tb12b_psu_step",
+             "tb13_vibrato_pitch_cv"]
+    checks = (tb01, tb02, tb03, tb04, tb05, tb06, tb07, tb08, tb09, tb10, tb12, tb13)
+    selected = a.only.split(",") if a.only else None
+    if selected:
+        names = [n for n in names if n.split("_")[0] in selected]
+        checks = [fn for fn in checks if fn.__name__ in selected]
     if not a.no_run:
         for n in names:
             print("running", n)
             run(n)
-    for fn in (tb01, tb02, tb03, tb04, tb05, tb06, tb07, tb08, tb09, tb10, tb12):
+    for fn in checks:
         fn()
     RES.mkdir(exist_ok=True)
     out = ["# Block-level verification (LTspice)", "",
            "Generated by `sim/tools/verify_blocks.py`.", "",
            "| Testbench | Check | Result | Status |", "| --- | --- | --- | --- |"]
-    for tb, what, val, ok in rows:
-        out.append(f"| {tb} | {what} | {val} | {'PASS' if ok else 'FAIL'} |")
+    table = [f"| {tb} | {what} | {val} | {'PASS' if ok else 'FAIL'} |" for tb, what, val, ok in rows]
+    if selected:
+        kept = [line for line in (RES / "block_results.md").read_text(encoding="utf-8").splitlines()
+                if line.startswith("| TB") and line.split("|")[1].strip().lower() not in selected]
+        order = lambda line: line.split("|")[1].strip()
+        table = sorted(kept + table, key=order)
+    out += table
     (RES / "block_results.md").write_text("\n".join(out) + "\n", encoding="utf-8")
     for tb, what, val, ok in rows:
         print(f"{'PASS' if ok else 'FAIL'}  {tb}  {what}: {val}")

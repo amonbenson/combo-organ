@@ -30,3 +30,6 @@ fp-info-cache
 *.lck
 \#auto_saved_files#
 hardware/kicad/**/erc.rpt
+# links to LTspice standard library files (macOS, see sim/tools/ltspice.py)
+sim/ltspice/**/UniversalOpAmp2.lib
+sim/ltspice/**/LT317A.sub

@@ -4,7 +4,10 @@ KiCad 10 project. It currently holds the **breadboard prototype**: 2 keys (C4, C
 2 drawbars (8', 4'), tones from a Raspberry Pi Pico, and jumpered dummy loads that
 reproduce the currents of the 23 missing keys and 4 missing drawbars. The circuit
 matches the LTspice testbench [tb11_breadboard.cir](../../../sim/ltspice/tb/tb11_breadboard.cir)
-and the design document in [docs/](../../../docs).
+and the design document in [docs/](../../../docs). An optional sheet holds the revision-5
+control block (any-key detector, percussion, vibrato LFO with delay, pitch CV), to be
+prototyped separately ([tb08](../../../sim/ltspice/tb/tb08_anykey_percussion.cir),
+[tb13](../../../sim/ltspice/tb/tb13_vibrato_pitch_cv.cir)).
 
 Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries are used.
 
@@ -14,12 +17,13 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
 | --- | --- | --- | --- |
 | 1 | Root | `organ.kicad_sch` | hierarchy, notes |
 | 2 | Power and V_REF | `power.kicad_sch` | supply entry, decoupling, V_REF (master card) |
-| 3 | Tone generator | `tone_generator.kicad_sch` | breadboard only: Pico + TL074 level shifters in place of CD40109 + CD4013 |
-| 4, 5 | Drawbar 8' / 4' | `drawbar.kicad_sch` (one file, two instances) | drawbar buffer (master card, 6x) |
+| 3 | Tone generator | `tone_generator.kicad_sch` | breadboard only: Pico + TL074 level shifters in place of CD40109 + CD4013; JP301 selects the pitch CV (fixed or control prototype) |
+| 4, 5 | Drawbar 8' / 4' | `drawbar.kicad_sch` (one file, two instances) | drawbar buffer (master card, 6x); `POT_LOW` = bottom of the pot network (GND, or the percussion voltage on the percussion drawbar) |
 | 6, 7 | Key C4 / C5 | `key_buffer.kicad_sch` (one file, two instances) | key buffer + envelope RC (key card, 25x) |
 | 8 | Crosspoints and mixer | `crosspoints.kicad_sch` | crosspoints, choppers, mixer (octave card) |
 | 9 | Master output | `master_output.kicad_sch` | master square summer, output high-pass, waveform buffer x4 (master card); safe line out with VOLUME (output-board input stage) |
 | 10 | Dummy loads | `dummy_loads.kicad_sch` | breadboard only: load test |
+| 11 | Control prototype | `control_prototype.kicad_sch` | control block (master card, revision 5): optional on the breadboard |
 
 ## Conventions
 
@@ -27,8 +31,9 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
   add a key or a drawbar, place another sheet symbol for the same file; KiCad keeps the
   references per instance.
 - **References:** sheet page x 100 (R601 = first resistor on the key C4 page). Op-amp
-  packages are numbered U1-U5. A sheet may use one section of a shared TL074; the power
-  section (unit E) of every op-amp sits on the power sheet next to its decoupling caps.
+  packages are numbered U1-U6. A sheet may use one section of a shared TL074; the power
+  section (unit E) of every op-amp sits on the power sheet next to its decoupling caps,
+  except the optional U6, whose supply and decoupling stay on its own sheet (11).
 - **Nets:** sheet I/O through hierarchical labels; on the root, sheet pins are joined by
   net labels of the same name. `VREF` is a global label. Net names follow the design
   document: `DB_8`, `KEY_C4`, `L_C5` (tone node), `SQ_C5` (raw square), `MIX`, `CARD_SQ`.
@@ -44,9 +49,24 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
 | U3 | drawbar 8' | drawbar 8' | drawbar 8' | drawbar 8' (4 in parallel) |
 | U4 | drawbar 4' | drawbar 4' | drawbar 4' | drawbar 4' (4 in parallel) |
 | U5 | mixer | summer | waveform buffer x4 | line-out follower |
+| U6 (optional) | any-key comparator | percussion follower | LFO integrator | LFO Schmitt trigger |
 
 The drawbar buffer uses four TL074 sections with 47 ohm each because only TL074s are on
 hand; the full organ uses one NE5532 section per drawbar.
+
+## Build order and firmware
+
+1. **Organ path with a fixed pitch.** Build everything except sheet 11. Fit JP301 in
+   position 1-2 (10k/10k from the Pico's 3V3: mid scale, untuned) and link JP1103 1-2 (the
+   4' pot bottom to GND; it is on sheet 11, a wire link is enough). Flash the firmware
+   program `breadboard` (firmware/pico-tos): it outputs C4, C5, C6 and the dummy tones on
+   GP16-GP20 (C6 and G5 from note generators, the others from PIO octave dividers, in phase)
+   and follows the pitch CV on GP26.
+2. **Control block, separately.** Build sheet 11 (U6, Q1101) on its own strip; supply it and
+   check it with `pitch_cv_monitor` (logs the pitch CV in volts and cents) and a scope:
+   ANYN, E, the LFO triangle T, the shunt node S. Feed it from the two key lines.
+3. **Together.** JP301 2-3 (pitch CV from the control block), JP1103 2-3 (percussion on the
+   4' bus), program `breadboard`: tune, vibrato with delay and percussion are audible.
 
 ## Outputs (revision 4)
 
@@ -71,6 +91,6 @@ kicad-cli sch export pdf -o organ.pdf organ.kicad_sch
 ## Growing into the full organ
 
 The full instrument consists of several PCBs (key card, master card, octave cards,
-backplane, output board). KiCad has one PCB per project, so each board will likely become
+backplane, output board); the control prototype sheet moves to the master card. KiCad has one PCB per project, so each board will likely become
 its own project that reuses these sheet files (or a shared copy of them). The breadboard-only
 sheets (tone generator, dummy loads) then drop out.

@@ -28,6 +28,10 @@ X1 inp inn vp vn out level2 Avol=200k GBW=3Meg Slew=13Meg Ilimit=26m Rail=1.5 Vo
 X1 inp inn vp vn out level2 Avol=100k GBW=10Meg Slew=9Meg Ilimit=38m Rail=2 Vos=0 Rin=300k
 .ends NE5532
 
+* 2N3904 NPN (LTspice standard.bjt entry): vibrato-delay shunt, revision 5.
+* BR = 4 (inverse beta) matters: the shunt carries the LFO current both ways.
+.model 2N3904 NPN(IS=1E-14 VAF=100 BF=300 IKF=0.4 XTB=1.5 BR=4 CJC=4E-12 CJE=8E-12 RB=20 RC=0.1 RE=0.1 TR=250E-9 TF=350E-12 ITF=1 VTF=2 XTF=3 Vceo=40 Icrating=200m mfg=Philips)
+
 * Key contact (ideal switch closed while control > 0.5 V)
 .model SWKEY SW(Ron=0.05 Roff=1G Vt=0.5 Vh=0.1)
 

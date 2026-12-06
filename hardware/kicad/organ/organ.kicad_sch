@@ -11,7 +11,123 @@
 		(company "DIY Divider Organ")
 		(comment 1 "2 keys (C4, C5), 2 drawbars (8', 4'), tones from a Pico, dummy loads")
 	)
-	(lib_symbols)
+	(lib_symbols
+		(symbol "power:GND"
+			(power global)
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "#PWR"
+				(at 0 -6.35 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "GND"
+				(at 0 -3.81 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Datasheet" ""
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "global power"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "GND_0_1"
+				(polyline
+					(pts
+						(xy 0 0) (xy 0 -1.27) (xy 1.27 -1.27) (xy 0 -2.54) (xy -1.27 -1.27) (xy 0 -1.27)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "GND_1_1"
+				(pin power_in line
+					(at 0 0 270)
+					(length 0)
+					(name ""
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
+	)
 	(text "Two keys (C4, C5) and two drawbars (8', 4') with the real key buffers, crosspoints, choppers,\nmixer and master summer. The Pico outputs the divided tones directly; TL074 comparators replace the\nCD40109 level shifters. Jumpered dummy loads reproduce the currents of the 23 missing keys and\n4 missing drawbars (see Dummy loads). Simulation: sim/ltspice/tb/tb11_breadboard.cir."
 		(exclude_from_sim no)
 		(at 119.38 27.94 0)
@@ -23,7 +139,7 @@
 		)
 		(uuid "21b25d66-a1d4-5afd-80cf-21517fa0ebf6")
 	)
-	(text "Op-amps (5x TL074): U1 A-D tone shifters C4/C5/C6/D1 | U2 A shifter D2, B key C4, C key C5, D V_REF\nU3 drawbar 8' (4 sections in parallel) | U4 drawbar 4' | U5 A mixer, B summer, C waveform buffer, D line out\nReferences: sheet page x 100 (e.g. R601 = key C4 sheet); op-amps are numbered U1-U5."
+	(text "Op-amps (5x TL074): U1 A-D tone shifters C4/C5/C6/D1 | U2 A shifter D2, B key C4, C key C5, D V_REF\nU3 drawbar 8' (4 sections in parallel) | U4 drawbar 4' | U5 A mixer, B summer, C waveform buffer, D line out | U6 control prototype (optional)\nReferences: sheet page x 100 (e.g. R601 = key C4 sheet); op-amps are numbered U1-U6."
 		(exclude_from_sim no)
 		(at 119.38 152.4 0)
 		(effects
@@ -982,7 +1098,7 @@
 	)
 	(sheet
 		(at 25.4 127)
-		(size 40.64 10.16)
+		(size 40.64 12.7)
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
@@ -1008,7 +1124,7 @@
 			)
 		)
 		(property "Sheetfile" "drawbar.kicad_sch"
-			(at 25.4 137.7484 0)
+			(at 25.4 140.2884 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -1021,6 +1137,16 @@
 		(pin "DB" output
 			(at 66.04 132.08 0)
 			(uuid "74d229f9-36cd-51c1-b60d-b5b44e61dc94")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(pin "POT_LOW" passive
+			(at 66.04 137.16 0)
+			(uuid "f0b8b336-1c97-5dd8-bd79-53e0253603fe")
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1094,7 +1220,7 @@
 	)
 	(sheet
 		(at 25.4 63.5)
-		(size 40.64 30.48)
+		(size 40.64 35.56)
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
@@ -1120,7 +1246,7 @@
 			)
 		)
 		(property "Sheetfile" "tone_generator.kicad_sch"
-			(at 25.4 94.5684 0)
+			(at 25.4 99.6484 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -1180,6 +1306,16 @@
 				(justify right)
 			)
 		)
+		(pin "PITCH_CV" input
+			(at 66.04 93.98 0)
+			(uuid "48fb50ef-64c0-5825-974e-718c6c0aa262")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
 		(instances
 			(project "organ"
 				(path "/d1815f90-a194-5f1e-a35c-3f210bd63ad4"
@@ -1190,7 +1326,7 @@
 	)
 	(sheet
 		(at 25.4 106.68)
-		(size 40.64 10.16)
+		(size 40.64 12.7)
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
@@ -1216,7 +1352,7 @@
 			)
 		)
 		(property "Sheetfile" "drawbar.kicad_sch"
-			(at 25.4 117.4284 0)
+			(at 25.4 119.9684 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -1229,6 +1365,16 @@
 		(pin "DB" output
 			(at 66.04 111.76 0)
 			(uuid "fe6575af-5431-57f0-a274-3ba9f43a5a0b")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(pin "POT_LOW" passive
+			(at 66.04 116.84 0)
+			(uuid "89656854-f407-59c0-b68c-feab4389076e")
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1296,6 +1442,301 @@
 			(project "organ"
 				(path "/d1815f90-a194-5f1e-a35c-3f210bd63ad4"
 					(page "6")
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 66.04 93.98) (xy 73.66 93.98)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "8b462f01-ab31-5e8b-b204-1028bb625285")
+	)
+	(label "PITCH_CV"
+		(at 73.66 93.98 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "f37f3492-84f2-51bb-80aa-5d754b911180")
+	)
+	(wire
+		(pts
+			(xy 66.04 116.84) (xy 71.12 116.84)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "44cf8a1b-fb07-57dd-8761-9375f9b133c4")
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 71.12 116.84 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "736a2135-a433-5980-b0ec-b08e12f6af4a")
+		(property "Reference" "#PWR21"
+			(at 73.66 115.57 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 73.66 118.11 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" ""
+			(at 71.12 116.84 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 71.12 116.84 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 71.12 116.84 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "fc5b1b43-7b2c-5300-9e17-0af272c7eb35")
+		)
+		(instances
+			(project "organ"
+				(path "/d1815f90-a194-5f1e-a35c-3f210bd63ad4"
+					(reference "#PWR21")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 66.04 137.16) (xy 73.66 137.16)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "31e6ba01-2d0d-5548-87e7-6a15de7a0507")
+	)
+	(label "DB4_POT_LOW"
+		(at 73.66 137.16 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "215076b3-2603-5b24-bd73-627f7811a110")
+	)
+	(wire
+		(pts
+			(xy 119.38 129.54) (xy 111.75999999999999 129.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "28f9180d-5163-5654-aab9-f8145337b9f9")
+	)
+	(label "KEY_C4"
+		(at 111.75999999999999 129.54 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "a4143282-616a-57fa-aeba-1700ab20cb55")
+	)
+	(wire
+		(pts
+			(xy 119.38 134.62) (xy 111.75999999999999 134.62)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "31acef89-ed72-51f8-add6-66f0d2978e39")
+	)
+	(label "KEY_C5"
+		(at 111.75999999999999 134.62 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "61bbfd7b-6e02-50a3-8fd2-75e6b3078bfa")
+	)
+	(wire
+		(pts
+			(xy 165.1 129.54) (xy 172.72 129.54)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "e2b2b695-db20-5f73-9635-87709206efc0")
+	)
+	(label "PITCH_CV"
+		(at 172.72 129.54 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "cb9eac61-9d17-5b96-b336-a65c3bf73bb6")
+	)
+	(wire
+		(pts
+			(xy 165.1 134.62) (xy 172.72 134.62)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "1f6ef23d-f735-5f1d-9109-9837a5defb1c")
+	)
+	(label "DB4_POT_LOW"
+		(at 172.72 134.62 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "4b116c29-e129-5f7b-ac58-c6e2ebdaf992")
+	)
+	(sheet
+		(at 119.38 124.46)
+		(size 45.72 15.24)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "3a27a515-196e-5563-8c7c-a2ca2fb3f09e")
+		(property "Sheetname" "Control prototype"
+			(at 119.38 123.7484 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "control_prototype.kicad_sch"
+			(at 119.38 140.2884 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(pin "KEY_C4" input
+			(at 119.38 129.54 180)
+			(uuid "5c07b3ee-b1e5-5314-801f-8dec4b759452")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "KEY_C5" input
+			(at 119.38 134.62 180)
+			(uuid "2739e5e4-a9c7-50dd-a709-48a101f270a4")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "PITCH_CV" output
+			(at 165.1 129.54 0)
+			(uuid "8236ccf1-7aa3-5006-aaaa-8bbfc0e919b7")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(pin "DB4_POT_LOW" passive
+			(at 165.1 134.62 0)
+			(uuid "564cbd47-c37b-5da4-86b5-643427c0d781")
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+			)
+		)
+		(instances
+			(project "organ"
+				(path "/d1815f90-a194-5f1e-a35c-3f210bd63ad4"
+					(page "11")
 				)
 			)
 		)

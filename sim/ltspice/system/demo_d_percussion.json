@@ -60,9 +60,7 @@
  ],
  "percussion": true,
  "extra_saves": [
-  "XMASTER:VPERC",
-  "DB223",
-  "PWM"
+  "DB223"
  ],
  "fast_dividers": true
 }

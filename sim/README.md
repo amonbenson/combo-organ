@@ -5,7 +5,7 @@ Simulation of the complete instrument at component level: every one of the 150 c
 V_REF and the master summers is in the netlist. The design document
 ([../docs](../docs)) is the specification. Where the simulation showed that a part of it would
 not work as intended with real component behaviour, the circuit was revised. Those revisions
-(R1–R12) are listed below and are carried over into the design document (revision 4).
+(R1–R14) are listed below and are carried over into the design document (revision 5).
 
 Current pitch layout: keys C3–C5, tones C2–E7 on octave cards 2–7, TOS = Raspberry Pi Pico 2
 producing C8–B8. Everything pitch-related comes from [tools/organ_spec.py](tools/organ_spec.py).
@@ -46,6 +46,16 @@ producing C8–B8. Everything pitch-related comes from [tools/organ_spec.py](too
    outputs of the demo scenarios to WAV in [results/audio](results/audio).
 
 ## Running simulations: speed, memory, resume
+
+The tools run on Windows and macOS ([tools/ltspice.py](tools/ltspice.py) finds LTspice). Two
+limits of LTspice 17 for macOS: it does not know `.savestate`/`.loadstate`, so `run_sims.py`
+runs unsegmented there (no resume); and it saves no voltages of nodes inside subcircuits in
+batch mode (the preference has no effect), so checks that read internal nodes (tb04-tb06,
+tb09-tb12, sys02) need Windows or a newer LTspice. The revision-5 testbenches (tb08, tb13) bring
+every node they check out as a port; `verify_blocks.py --only tb08,tb13` re-checks just them.
+`ltspice.prepare` links the LTspice standard libraries a netlist includes next to it (they
+are git-ignored). The full instrument costs about 3 s per simulated ms on an Apple M5 (LTspice
+17 for macOS, one thread), against 0.37 s/ms on the Windows PC below.
 
 ```bash
 python sim/tools/run_sims.py sim/ltspice/system/demo_a_chords.cir sim/ltspice/system/sys02_poly.cir
@@ -150,7 +160,7 @@ and keeps Q.
 and recomputed at about 1 kHz. The 3.3 V outputs go to 12 V through three CD40109B. The
 quantisation error is ≤ 0.08 cent (frequency plan in the design document, Section 5).
 
-### R7 – Any-key detector and percussion
+### R7 – Any-key detector and percussion (revision 3, replaced by R13)
 
 A diode-OR of the 25 key lines and a spare TL074 section as comparator (threshold 3 V) tell the
 Pico 2 when the first key goes down. On that edge the Pico starts a PWM envelope
@@ -168,7 +178,7 @@ tb08 found and fixed three problems:
   0.8 mV. The first ripple measurement was a testbench artefact: a 5 µs step aliases the 27 µs
   PWM period.
 
-### R8 – Delayed vibrato
+### R8 – Delayed vibrato (revision 3, replaced by R13)
 
 The same detector input lets the Pico 2 hold the vibrato depth at 0 for 300 ms after the first
 key, then fade it in over 200 ms. It resets when all keys are up; a switch turns the delay off.
@@ -224,6 +234,33 @@ hard gate edge injected a 0.12 V spike). The line buffer is an OPA2134: the NE55
 300 kΩ input resistance loaded the 20 kΩ divider by 0.6 dB, and a FET input is the better choice
 behind that source impedance anyway.
 
+### R13 – Analog control block (revision 5)
+
+The Pico 2 keeps one analog input. tb08 (any-key detector, first-key envelope, percussion,
+2⅔′ drawbar with the real pot network and a crosspoint) and tb13 (LFO, vibrato depth, delay
+shunt, tune divider, pitch CV) verify the control block on its own:
+
+- The envelope E (4.7 kΩ / 1N4148 / 2.2 µF / 100 kΩ) first decayed with a slow tail that held
+  the vibrato back for 0.45 s. A sweep of the discharge and base resistors gave 100 kΩ /
+  220 kΩ: τ 156 ms, vibrato 10 % at 316 ms, 90 % at 528 ms.
+- The integrator LFO sits at its balance point in a DC operating point; the testbenches and
+  the system netlists start it with `.ic V(T)=1` (in a real circuit noise does this).
+- The shunt transistor shifts the DC level at its collector while it opens; the 1 µF film
+  coupling keeps it off the pitch (2.4 cent mean shift during the fade-in, 0.23 cent ripple
+  after it).
+- Percussion by lifting the bottom of the 2⅔′ pot reproduces the revision-3 decay (−0.7 /
+  −5.5 / −13.9 / −30 dB at 25 / 100 / 200 / 300 ms against −1 / −6.6 / −16.5 dB) without the
+  DAC and the summing amplifier. The behavioural DRAWBAR_PERC block used in the system netlists
+  agrees with the real pot network within 66 mV (the NE5532 macromodel's input resistance).
+
+### R14 – System netlists follow the pitch CV (revision 5)
+
+The key card outputs ANYN, the master card contains the control block (CONTROL), and the TOS
+is instantiated in the system netlist: TOS (fixed pitch) or TOS_VCO, which follows the pitch
+CV like the firmware (exponential, 150 cent, 1 ms lag; global phase `$G_PH`, so the octave
+cards of `organ_cards_vco.lib` follow too). demo_d checks the percussion in the full
+instrument, demo_e the delayed vibrato in the audio path.
+
 ## Figures
 
 ![Key buffer envelope](results/figures/envelope.png)
@@ -245,8 +282,9 @@ See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
 | Sine filters (tb05) | ripple 0.8–1.2 dB, 3rd harmonic ≤ −31.2 dBc (card 7: −47.7 dBc). Monte-Carlo with 1 % R and 2 % C: ≤ −30.4 dBc, ripple ≤ 1.3 dB. |
 | Divider chain (tb06) | Pico C8 → C2 exact (0.0002 cent); 50 % duty; 0.26 V low under load |
 | Master summer (tb07) | 0.00 dB per input; output high-pass at 15.8 Hz |
-| Any-key detector (tb08) | Pico input 0 / 3.18 V; high 2.0 ms after the first key, low 13.4 ms after the last release; legato holds it high |
-| Percussion (tb08) | DAC 7.8 V full scale, attack 2 ms, ripple 0.8 mV; 2⅔′ tone −1 / −6.6 / −16.5 dB at 25 / 100 / 200 ms, gone after 300 ms |
+| Any-key detector (tb08) | ANYN ±10.48 V; low 1.85 ms after the first key, high 13.6 ms after the last release; legato holds it low |
+| Percussion (tb08) | E idle 9.36 V, τ 156 ms, recharge 100 % in 100 ms; 2⅔′ tone −0.7 / −5.5 / −13.9 / −30 dB at 25 / 100 / 200 / 300 ms re the full bus |
+| Vibrato and pitch CV (tb13) | LFO 3.41–9.49 Hz, ±4.93 V; ±16.5 cent at full depth, 0.14 cent while shunted; delay 10 % / 90 % at 316 / 528 ms; tune ±50.7 cent |
 | Overdrive (tb09) | see R9 |
 | Waveform buffer, output board (tb10) | ×3.81 to the MIX pot; line 0.46 V rms nominal / 1.95 V rms max; phones 32 Ω 65 mA peak max; THD ≤ 0.0013 %; mute −51.7 dB, power-on pop 194 → 0.5 mV, power-off pop 425 → 19 mV |
 | +12 V supply (tb12) | ≥ 58 dB rejection of the DC/DC output; 0.6 mV p-p residual of 100 mV p-p at 300 kHz; 26 mV for a 200 mA load step |
@@ -294,9 +332,11 @@ single trigger behave as specified. Details: [plugdata/README.md](plugdata/READM
 
 ## Open items (not covered by the simulation)
 
-- Pico 2 firmware, CD40109B level shifters and +5 V supply (the simulation uses ideal sources at
-  the quantised frequencies; the percussion PWM and the vibrato delay are modelled as firmware
-  behaviour).
+- Pico 2 firmware on hardware, CD40109B level shifters and +5 V supply (the simulation uses
+  ideal sources at the quantised frequencies; TOS_VCO follows the pitch CV without the
+  quantisation to whole clock cycles).
+- The plugdata model still implements the revision-3 behaviour (digital vibrato and
+  percussion).
 - Backplane crosstalk of the 12 V raw squares into V_REF and the card outputs depends on the
   layout; check it at the PCB stage.
 - Op-amp models are typical-value macromodels, not vendor models.

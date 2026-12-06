@@ -2343,86 +2343,16 @@
 			)
 		)
 	)
-	(symbol
-		(lib_id "power:GND")
-		(at 50.8 90.17 0)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom no)
-		(on_board no)
-		(in_pos_files yes)
-		(dnp no)
-		(uuid "b982c50f-c30e-5d89-9390-2d21c3b779cf")
-		(property "Reference" "#PWR0402"
-			(at 50.8 90.17 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
+	(hierarchical_label "POT_LOW"
+		(shape passive)
+		(at 50.8 90.17 270)
+		(effects
+			(font
+				(size 1.27 1.27)
 			)
+			(justify right)
 		)
-		(property "Value" "GND"
-			(at 50.8 93.98 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" ""
-			(at 50.8 90.17 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Datasheet" ""
-			(at 50.8 90.17 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Description" ""
-			(at 50.8 90.17 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(pin "1"
-			(uuid "2ef1bfd3-c53d-5b31-9a31-7229ef1a7c52")
-		)
-		(instances
-			(project "organ"
-				(path "/d1815f90-a194-5f1e-a35c-3f210bd63ad4/b9408d66-9e62-56c3-82be-60168754065c"
-					(reference "#PWR0502")
-					(unit 1)
-				)
-				(path "/d1815f90-a194-5f1e-a35c-3f210bd63ad4/f3eef3e6-1b19-55ec-a15d-3f4df9b51a54"
-					(reference "#PWR0402")
-					(unit 1)
-				)
-			)
-		)
+		(uuid "1f4d76dc-73eb-5778-a2c0-a006c95fa0da")
 	)
 	(symbol
 		(lib_id "Device:R")

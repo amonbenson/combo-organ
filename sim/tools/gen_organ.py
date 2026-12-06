@@ -8,7 +8,9 @@ rules of the design document and then checked against the Section 6 table.
   pin p on card n carries key MIDI 12 n + p - 16   (key staircase, Section 9)
 
 Outputs
-  sim/ltspice/lib/organ_cards.lib          OCTAVE_CARD_2..7, KEY_CARD, TOS, MASTER_CARD
+  sim/ltspice/lib/organ_cards.lib          OCTAVE_CARD_2..7, KEY_CARD, TOS, TOS_VCO, MASTER_CARD
+  sim/ltspice/lib/organ_cards_fast.lib     the same with ideal divider outputs (fixed pitch)
+  sim/ltspice/lib/organ_cards_vco.lib      the same with ideal divider outputs that follow TOS_VCO
   sim/ltspice/system/<scenario>.cir        full instrument for one playing scenario
 """
 from __future__ import annotations
@@ -25,7 +27,7 @@ SYS = ROOT / "sim" / "ltspice" / "system"
 from organ_spec import PERC_FOOT  # noqa: E402
 from organ_spec import (NOTE, FOOTAGES, FOOT_LABEL, KEYS, CARDS, TOP_CARD, TOS_OCT, DOC_TABLE,  # noqa: F401
                         XP_PER_CARD, SINE, F_SYS, eng, midi_name, midi_freq, key_on_pin, tone_midi,
-                        pico_plan, RFSUM, CL_TONE, KEY_LO, KEY_HI, PERC_TAU)
+                        pico_plan, RFSUM, CL_TONE, KEY_LO, KEY_HI, PITCH_CV_SPAN, PICO_ADC_REFERENCE)
 
 RFSUM_DEFAULT = eng(RFSUM)    # master summer feedback (doc: 10k; revision R4, see sim/README.md)
 CL_TONE_STR = eng(CL_TONE)    # tone-node capacitor (revision R1)
@@ -80,7 +82,18 @@ def tos_phase(i):
     return ((i * 0.37) % 1.0) / f
 
 
-def gen_octave_card(n, xps, fast=False):
+# Edge steepness of the pitch-following squares: 6 + 6 tanh(K sin(phase)); the edge takes
+# about 1 / (pi f K), 1.3 us at the TOS top note B8.
+VCO_EDGE = 30
+
+
+def vco_square(frequency, delay):
+    """B-source expression of a 0/12 V square at `frequency` times the pitch factor, following
+    the global TOS phase $G_PH (seconds of untuned time), rising at phase `delay`."""
+    return f"6+6*tanh({VCO_EDGE}*sin(2*pi*{frequency:.6f}*(V($G_PH)-{delay:.6e})))"
+
+
+def gen_octave_card(n, xps, mode="real"):
     mine = [x for x in xps if x["card"] == n]
     used = sorted({x["i"] for x in mine})
     L = [f"* ---- Octave card {n}: tones {midi_name(12*(n+1))}..{midi_name(12*(n+1)+11)}, "
@@ -88,14 +101,19 @@ def gen_octave_card(n, xps, fast=False):
          f".subckt OCTAVE_CARD_{n} {card_ports()}",
          "* dividers (CD4013 halves): raw squares of octave n+1 -> octave n"]
     for i in range(12):
-        if not fast:
+        f = pico_plan()[i]["f_real"] / 2 ** (TOS_OCT - n)
+        if mode == "real":
             L.append(f"XD{i} SI{i} SO{i} DIVIDER")
+        elif mode == "vco":
+            # VCO variant: the ideal divider output follows the TOS phase (TOS_VCO)
+            L.append(f"BD{i} SO{i}x 0 V={vco_square(f, tos_phase(i))}")
+            L.append(f"RD{i} SO{i}x SO{i} 300")
+            L.append(f"RDI{i} SI{i} 0 1G")
         else:
             # FAST variant: the divider output as an ideal, phase-equivalent 0/12 V square
             # (all octaves rise together with the first TOS edge, as the toggle chain does),
             # 300 ohm like a CD4013 output. The real chain is verified in tb06 and in the
             # runs that use organ_cards.lib.
-            f = pico_plan()[i]["f_real"] / 2 ** (TOS_OCT - n)
             L.append(f"VD{i} SO{i}x 0 PULSE(0 12 {tos_phase(i):.6e} 40n 40n {0.5 / f - 40e-9:.6e} {1 / f:.6e})")
             L.append(f"RD{i} SO{i}x SO{i} 300")
             L.append(f"RDI{i} SI{i} 0 1G")
@@ -121,16 +139,16 @@ def gen_octave_card(n, xps, fast=False):
 def gen_key_card():
     g = " ".join(f"G{k}" for k in KEYS)
     k = " ".join(f"K{k}" for k in KEYS)
-    L = ["* ---- Key card: 25 key buffers with envelope RC, any-key-down detector",
-         "* PIN: detector output to the Pico 2 input (0 / 3.16 V); V33: the Pico's 3.3 V",
-         f".subckt KEY_CARD {g} {k} PIN V33 VP VN"]
+    L = ["* ---- Key card: 25 key buffers with envelope RC, any-key detector",
+         "* ANYN: detector output to the master card (+10.5 V no key, -10.5 V while a key sounds)",
+         f".subckt KEY_CARD {g} {k} ANYN VP VN"]
     for m in KEYS:
         L.append(f"XKB{m} G{m} K{m} VP VN KEY_BUFFER   ; {midi_name(m)}")
     L.append("* any-key-down detector: diode-OR of all key lines, comparator (threshold 3 V)")
     for m in KEYS:
         L.append(f"DA{m} K{m} ANY 1N4148")
     L.append("RANY ANY VN 100k")
-    L.append("XDET ANY PIN V33 VP VN ANYKEY_COMP")
+    L.append("XDET ANY ANYN VP VN ANYKEY_COMP")
     L.append(".ends KEY_CARD\n")
     return "\n".join(L)
 
@@ -140,14 +158,30 @@ def gen_tos():
     L = ["* ---- Top-octave synthesizer: Raspberry Pi Pico 2 (RP2350), 150 MHz, one PIO",
          "* state machine per note, f = F_SYS / (2 N) with integer half-period N (see",
          "* sim/tools/organ_spec.py). 3.3 V outputs level-shifted to 0/12 V by CD40109B",
-         "* (modelled as ideal 0/12 V, 40 ns edges, 300 ohm). DETUNE: relative tune/vibrato.",
-         f".subckt TOS {outs} params: DETUNE=0"]
+         "* (modelled as ideal 0/12 V, 40 ns edges, 300 ohm). Fixed pitch (pitch CV centred,",
+         "* no vibrato); DETUNE: relative offset. CV is not used (same ports as TOS_VCO).",
+         f".subckt TOS {outs} CV params: DETUNE=0"]
     for i, r in enumerate(pico_plan()):
         f = r["f_real"]
         L.append(f"V{i} T{i}i 0 PULSE(0 12 {tos_phase(i):.6e} 40n 40n {{0.5/({f:.5f}*(1+DETUNE))-40n}} "
                  f"{{1/({f:.5f}*(1+DETUNE))}})   ; {r['note']} N={r['N']} {f:.3f} Hz ({r['cents']:+.3f} cent)")
         L.append(f"R{i} T{i}i T{i} 300")
     L.append(".ends TOS\n")
+    span_octaves = PITCH_CV_SPAN / 1200
+    L += ["* ---- TOS_VCO: the same notes, following the pitch CV like the firmware:",
+          f"* pitch factor = 2^((CV / {PICO_ADC_REFERENCE} V - 0.5) * {PITCH_CV_SPAN:g} cent / 1200).",
+          "* The ADC reading (averaged, every 1 ms) is modelled as a 1 ms first-order lag. The",
+          "* phase $G_PH = integral of the pitch factor (s) is global, so the VCO octave cards",
+          "* (organ_cards_vco.lib) follow it too. Quantisation to whole clock cycles is ignored.",
+          f".subckt TOS_VCO {outs} CV",
+          "ECV CVB 0 CV 0 1",
+          "RLAG CVB CVL 1k",
+          "CLAG CVL 0 1u",
+          f"BPH $G_PH 0 V=idt(pwr(2,(V(CVL)/{PICO_ADC_REFERENCE}-0.5)*{span_octaves:.6g}),0)"]
+    for i, r in enumerate(pico_plan()):
+        L.append(f"B{i} T{i}i 0 V={vco_square(r['f_real'], tos_phase(i))}   ; {r['note']}")
+        L.append(f"R{i} T{i}i T{i} 300")
+    L.append(".ends TOS_VCO\n")
     return "\n".join(L)
 
 
@@ -157,21 +191,24 @@ def gen_master_card():
     sq = " ".join(f"SQ{n}" for n in CARDS)
     sn = " ".join(f"SN{n}" for n in CARDS)
     vs = " ".join(f"VS{f}" for f, _ in FOOTAGES)
-    L = ["* ---- Master card: TOS, 6 drawbar buffers, V_REF, square/sine summers,",
-         "* percussion DAC + summing buffer on the 2 2/3' drawbar, overdrive stages.",
+    L = ["* ---- Master card: 6 drawbar buffers, V_REF, square/sine summers, control block",
+         "* (first-key envelope, percussion, LFO, vibrato delay, pitch CV), overdrive stages.",
+         "* The TOS (Pico 2) is instantiated in the system netlist (TOS or TOS_VCO): its notes",
+         "* T0..T11 pass through, and it reads the pitch CV N.",
          "* Drawbars are driven by set-point voltages VS<f> (pot wiper voltage,",
-         "* 1.93 V = off ... 9.99 V = full), see DRAWBAR / DRAWBAR_CV.",
-         "* PWM: the Pico 2 percussion PWM output (modelled as its average, see the system netlist).",
+         "* 1.93 V = off ... 9.99 V = full), see DRAWBAR / DRAWBAR_CV; the 2 2/3' pot has its",
+         "* bottom end at the percussion voltage P (DRAWBAR_PERC).",
+         "* ANYN: any-key signal from the key card. V33: the Pico's 3.3 V. N, E, P: pitch CV,",
+         "* first-key envelope and percussion voltage, brought out for the analysis.",
          "* OUTSQ/OUTSIN: summer outputs (line level); OUTSQD/OUTSIND: after the overdrive stage.",
-         f".subckt MASTER_CARD {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN OUTSQD OUTSIND {vs} PWM VP VN "
-         f"params: RFSUM={RFSUM_DEFAULT} DRIVE=0"]
-    L.append(f"XTOS {tos} TOS")
+         f".subckt MASTER_CARD {db} VREF {sq} {sn} OUTSQ OUTSIN OUTSQD OUTSIND {vs} ANYN V33 N E P VP VN "
+         f"params: RFSUM={RFSUM_DEFAULT} DRIVE=0 RATE=0.5 DEPTH=0 TUNE=0.5 PERC=0 DELAY=1"]
     for f, _ in FOOTAGES:
         if f == PERC_FOOT:
-            L.append(f"XDB{f} VS{f} VPERC DB{f} VP VN DRAWBAR_SUM   ; percussion added here")
+            L.append(f"XDB{f} VS{f} P DB{f} VP VN DRAWBAR_PERC   ; percussion lifts the pot's bottom end")
         else:
             L.append(f"XDB{f} VS{f} DB{f} VP VN DRAWBAR_CV")
-    L.append("XDAC PWM VPERC VP VN PERC_DAC")
+    L.append("XCTL ANYN V33 P N E T S VP VN CONTROL RATE={RATE} DEPTH={DEPTH} TUNE={TUNE} PERC={PERC} DELAY={DELAY}")
     L.append("XVR VREF VP VN VREF_GEN")
     L.append(f"XSSQ {sq} VREF OUTSQ VP VN SUMMER6 RF={{RFSUM}}")
     L.append(f"XSSN {sn} VREF OUTSIN VP VN SUMMER6 RF={{RFSUM}}")
@@ -181,9 +218,14 @@ def gen_master_card():
     return "\n".join(L)
 
 
-def write_library(xps, fast=False):
+LIBRARY_NAMES = {"real": "organ_cards.lib", "fast": "organ_cards_fast.lib", "vco": "organ_cards_vco.lib"}
+LIBRARY_TITLES = {"real": "", "fast": " (FAST: ideal divider outputs)",
+                  "vco": " (VCO: ideal divider outputs following TOS_VCO)"}
+
+
+def write_library(xps, mode="real"):
     parts = ["* =====================================================================",
-             "* DIY Divider Organ - card-level subcircuits" + (" (FAST: ideal divider outputs)" if fast else ""),
+             "* DIY Divider Organ - card-level subcircuits" + LIBRARY_TITLES[mode],
              "* GENERATED by sim/tools/gen_organ.py - do not edit by hand",
              "* Requires organ_models.lib and organ_blocks.lib",
              "* =====================================================================", ""]
@@ -191,9 +233,8 @@ def write_library(xps, fast=False):
     parts.append(gen_master_card())
     parts.append(gen_key_card())
     for n in CARDS:
-        parts.append(gen_octave_card(n, xps, fast))
-    name = "organ_cards_fast.lib" if fast else "organ_cards.lib"
-    (LIB / name).write_text("\n".join(parts), encoding="ascii")
+        parts.append(gen_octave_card(n, xps, mode))
+    (LIB / LIBRARY_NAMES[mode]).write_text("\n".join(parts), encoding="ascii")
 
 
 # ---------------------------------------------------------------- system
@@ -212,35 +253,16 @@ def pwl_steps(points, edge=10e-6):
     return " ".join(f"{t:.6g} {v:.6g}" for t, v in out)
 
 
-def percussion_triggers(sc, delay=2.5e-3):
-    """Single trigger: times where the number of held keys goes from 0 to 1 (+ detector and
-    firmware delay). Release is detected when the key line falls below the comparator
-    threshold, about 13 ms after the contact opens (tb08)."""
-    ev = []
-    for k, a, b in sc["notes"]:
-        ev += [(a, +1), (b + 13e-3, -1)]
-    ev.sort()
-    n, out = 0, []
-    for t, d in ev:
-        if d > 0 and n == 0:
-            out.append(t + delay)
-        n += d
-    return out
-
-
-def pwm_expr(trig):
-    """Average Pico PWM output (0..3.3 V): 3.3 V * exp(-(t - T_i)/tau) after each trigger T_i."""
-    if not trig:
-        return "0"
-    # nested if, built from the end: before T1 -> 0; between T_i and T_{i+1} -> envelope i
-    expr = f"3.3*exp(-(time-{trig[-1]:.6f})/{PERC_TAU})"
-    for i in range(len(trig) - 2, -1, -1):
-        expr = f"if(time<{trig[i+1]:.6f}, 3.3*exp(-(time-{trig[i]:.6f})/{PERC_TAU}), {expr})"
-    return f"if(time<{trig[0]:.6f}, 0, {expr})"
+def library_mode(sc: dict) -> str:
+    if sc.get("pitch_cv"):
+        return "vco" if sc.get("fast_dividers") else "real"
+    return "fast" if sc.get("fast_dividers") else "real"
 
 
 def gen_system(sc: dict) -> str:
-    """sc: dict(name, tstop, notes=[(midi, t_on, t_off)], drawbars=[(t, {foot: pos})], ...)"""
+    """sc: dict(name, tstop, notes=[(midi, t_on, t_off)], drawbars=[(t, {foot: pos})], ...)
+    Optional: percussion (PERC switch), vibrato = dict(rate, depth, delay) (LFO pots and VIB
+    DELAY switch), pitch_cv (TOS follows the pitch CV), fast_dividers, rfsum, drive."""
     name, tstop = sc["name"], sc["tstop"]
     assert all(k in KEYS for k, _, _ in sc["notes"]), f"note outside {midi_name(KEY_LO)}..{midi_name(KEY_HI)}"
     L = [f"* DIY Divider Organ - full system, scenario '{name}'",
@@ -248,7 +270,7 @@ def gen_system(sc: dict) -> str:
          f"* {sc.get('description', '')}",
          ".include ../lib/organ_models.lib",
          ".include ../lib/organ_blocks.lib",
-         f".include ../lib/{'organ_cards_fast.lib' if sc.get('fast_dividers') else 'organ_cards.lib'}",
+         f".include ../lib/{LIBRARY_NAMES[library_mode(sc)]}",
          "* ---- power",
          "VP VP 0 12",
          "VN VN 0 -12",
@@ -275,17 +297,18 @@ def gen_system(sc: dict) -> str:
     vs = " ".join(f"VS{f}" for f, _ in FOOTAGES)
     sq = " ".join(f"SQ{n}" for n in CARDS)
     sn = " ".join(f"SN{n}" for n in CARDS)
-    L.append("* ---- Pico 2: 3.3 V rail and percussion PWM (firmware behaviour)")
+    vibrato = sc.get("vibrato", {})
+    panel = (f"RATE={vibrato.get('rate', 0.5)} DEPTH={vibrato.get('depth', 0)} DELAY={int(vibrato.get('delay', 1))} "
+             f"PERC={int(bool(sc.get('percussion')))}")
+    L.append("* ---- Pico 2: 3.3 V rail; the TOS reads the pitch CV N"
+             + (" (TOS_VCO: the pitch follows it)" if sc.get("pitch_cv") else " (fixed pitch)"))
     L.append("V33 V33 0 3.3")
-    trig = percussion_triggers(sc) if sc.get("percussion") else []
-    L.append(f"* percussion triggers (first key after all keys up + 2.0 ms detector + 0.5 ms firmware): "
-             + (", ".join(f"{t*1e3:.1f} ms" for t in trig) if trig else "none (percussion off)"))
-    L.append(f"BPWM PWM 0 V={pwm_expr(trig)}")
+    L.append(f"XTOS {tos} N {'TOS_VCO' if sc.get('pitch_cv') else 'TOS'}")
     L.append("* ---- slot 1: master card")
-    L.append(f"XMASTER {tos} {db} VREF {sq} {sn} OUTSQ OUTSIN OUTSQD OUTSIND {vs} PWM VP VN MASTER_CARD"
-             + (f" RFSUM={sc['rfsum']}" if "rfsum" in sc else "") + f" DRIVE={sc.get('drive', 0)}")
+    L.append(f"XMASTER {db} VREF {sq} {sn} OUTSQ OUTSIN OUTSQD OUTSIND {vs} ANYN V33 N E P VP VN MASTER_CARD"
+             + (f" RFSUM={sc['rfsum']}" if "rfsum" in sc else "") + f" DRIVE={sc.get('drive', 0)} {panel}")
     L.append("* ---- slot 2: key card")
-    L.append(f"XKEYCARD {' '.join(f'G{m}' for m in KEYS)} {' '.join(f'K{m}' for m in KEYS)} PIN V33 VP VN KEY_CARD")
+    L.append(f"XKEYCARD {' '.join(f'G{m}' for m in KEYS)} {' '.join(f'K{m}' for m in KEYS)} ANYN VP VN KEY_CARD")
     L.append(f"* ---- slots 3..8: octave cards {TOP_CARD}..{CARDS.start} (key staircase + divider chain)")
     for n in sorted(CARDS, reverse=True):
         kw = []
@@ -298,7 +321,7 @@ def gen_system(sc: dict) -> str:
     L.append("* ---- analysis")
     L.append(".options plotwinsize=0")
     L.append(f".tran 0 {tstop} 0 {sc.get('maxstep', '5u')}")
-    saves = ["V(OUTSQ)", "V(OUTSIN)", "V(OUTSQD)", "V(OUTSIND)", "V(VREF)", "V(PIN)"] + \
+    saves = ["V(OUTSQ)", "V(OUTSIN)", "V(OUTSQD)", "V(OUTSIND)", "V(VREF)", "V(ANYN)", "V(N)", "V(E)", "V(P)"] + \
         [f"V(SQ{n})" for n in CARDS] + [f"V(SN{n})" for n in CARDS]
     saves += [f"V({x})" for x in sc.get("extra_saves", [])]
     if sc.get("save_tone_nodes"):
@@ -325,9 +348,9 @@ def main():
     per_card, tones = check_against_doc(xps)
     print(f"crosspoint map OK: {len(xps)} crosspoints, per card {per_card}, {len(tones)} tones "
           f"{midi_name(min(tones))}..{midi_name(max(tones))}")
-    write_library(xps)
-    write_library(xps, fast=True)
-    print("wrote", LIB / "organ_cards.lib", "and organ_cards_fast.lib")
+    for mode in LIBRARY_NAMES:
+        write_library(xps, mode)
+    print("wrote", ", ".join(LIBRARY_NAMES.values()), "in", LIB)
     scs = json.loads(Path(a.scenarios).read_text())
     for sc in scs:
         print("wrote", write_system(sc))

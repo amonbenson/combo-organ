@@ -7,8 +7,9 @@
 * ---- Top-octave synthesizer: Raspberry Pi Pico 2 (RP2350), 150 MHz, one PIO
 * state machine per note, f = F_SYS / (2 N) with integer half-period N (see
 * sim/tools/organ_spec.py). 3.3 V outputs level-shifted to 0/12 V by CD40109B
-* (modelled as ideal 0/12 V, 40 ns edges, 300 ohm). DETUNE: relative tune/vibrato.
-.subckt TOS T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 params: DETUNE=0
+* (modelled as ideal 0/12 V, 40 ns edges, 300 ohm). Fixed pitch (pitch CV centred,
+* no vibrato); DETUNE: relative offset. CV is not used (same ports as TOS_VCO).
+.subckt TOS T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 CV params: DETUNE=0
 V0 T0i 0 PULSE(0 12 0.000000e+00 40n 40n {0.5/(4185.96863*(1+DETUNE))-40n} {1/(4185.96863*(1+DETUNE))})   ; C8 N=17917 4185.969 Hz (-0.017 cent)
 R0 T0i T0 300
 V1 T1i 0 PULSE(0 12 8.342760e-05 40n 40n {0.5/(4434.98315*(1+DETUNE))-40n} {1/(4434.98315*(1+DETUNE))})   ; C#8 N=16911 4434.983 Hz (+0.024 cent)
@@ -35,21 +36,60 @@ V11 T11i 0 PULSE(0 12 8.858267e-06 40n 40n {0.5/(7902.22316*(1+DETUNE))-40n} {1/
 R11 T11i T11 300
 .ends TOS
 
-* ---- Master card: TOS, 6 drawbar buffers, V_REF, square/sine summers,
-* percussion DAC + summing buffer on the 2 2/3' drawbar, overdrive stages.
+* ---- TOS_VCO: the same notes, following the pitch CV like the firmware:
+* pitch factor = 2^((CV / 3.3 V - 0.5) * 150 cent / 1200).
+* The ADC reading (averaged, every 1 ms) is modelled as a 1 ms first-order lag. The
+* phase $G_PH = integral of the pitch factor (s) is global, so the VCO octave cards
+* (organ_cards_vco.lib) follow it too. Quantisation to whole clock cycles is ignored.
+.subckt TOS_VCO T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 CV
+ECV CVB 0 CV 0 1
+RLAG CVB CVL 1k
+CLAG CVL 0 1u
+BPH $G_PH 0 V=idt(pwr(2,(V(CVL)/3.3-0.5)*0.125),0)
+B0 T0i 0 V=6+6*tanh(30*sin(2*pi*4185.968633*(V($G_PH)-0.000000e+00)))   ; C8
+R0 T0i T0 300
+B1 T1i 0 V=6+6*tanh(30*sin(2*pi*4434.983147*(V($G_PH)-8.342760e-05)))   ; C#8
+R1 T1i T1 300
+B2 T2i 0 V=6+6*tanh(30*sin(2*pi*4698.659316*(V($G_PH)-1.574917e-04)))   ; D8
+R2 T2i T2 300
+B3 T3i 0 V=6+6*tanh(30*sin(2*pi*4978.096376*(V($G_PH)-2.209680e-05)))   ; D#8
+R3 T3i T3 300
+B4 T4i 0 V=6+6*tanh(30*sin(2*pi*5273.890725*(V($G_PH)-9.101440e-05)))   ; E8
+R4 T4i T4 300
+B5 T5i 0 V=6+6*tanh(30*sin(2*pi*5587.840858*(V($G_PH)-1.521160e-04)))   ; F8
+R5 T5i T5 300
+B6 T6i 0 V=6+6*tanh(30*sin(2*pi*5919.962112*(V($G_PH)-3.716240e-05)))   ; F#8
+R6 T6i T6 300
+B7 T7i 0 V=6+6*tanh(30*sin(2*pi*6271.951831*(V($G_PH)-9.406960e-05)))   ; G8
+R7 T7i T7 300
+B8 T8i 0 V=6+6*tanh(30*sin(2*pi*6644.812616*(V($G_PH)-1.444736e-04)))   ; G#8
+R8 T8i T8 300
+B9 T9i 0 V=6+6*tanh(30*sin(2*pi*7040.270346*(V($G_PH)-4.687320e-05)))   ; A8
+R9 T9i T9 300
+B10 T10i 0 V=6+6*tanh(30*sin(2*pi*7458.975634*(V($G_PH)-9.384667e-05)))   ; A#8
+R10 T10i T10 300
+B11 T11i 0 V=6+6*tanh(30*sin(2*pi*7902.223159*(V($G_PH)-8.858267e-06)))   ; B8
+R11 T11i T11 300
+.ends TOS_VCO
+
+* ---- Master card: 6 drawbar buffers, V_REF, square/sine summers, control block
+* (first-key envelope, percussion, LFO, vibrato delay, pitch CV), overdrive stages.
+* The TOS (Pico 2) is instantiated in the system netlist (TOS or TOS_VCO): its notes
+* T0..T11 pass through, and it reads the pitch CV N.
 * Drawbars are driven by set-point voltages VS<f> (pot wiper voltage,
-* 1.93 V = off ... 9.99 V = full), see DRAWBAR / DRAWBAR_CV.
-* PWM: the Pico 2 percussion PWM output (modelled as its average, see the system netlist).
+* 1.93 V = off ... 9.99 V = full), see DRAWBAR / DRAWBAR_CV; the 2 2/3' pot has its
+* bottom end at the percussion voltage P (DRAWBAR_PERC).
+* ANYN: any-key signal from the key card. V33: the Pico's 3.3 V. N, E, P: pitch CV,
+* first-key envelope and percussion voltage, brought out for the analysis.
 * OUTSQ/OUTSIN: summer outputs (line level); OUTSQD/OUTSIND: after the overdrive stage.
-.subckt MASTER_CARD T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 DB16 DB8 DB4 DB223 DB2 DB135 VREF SQ2 SQ3 SQ4 SQ5 SQ6 SQ7 SN2 SN3 SN4 SN5 SN6 SN7 OUTSQ OUTSIN OUTSQD OUTSIND VS16 VS8 VS4 VS223 VS2 VS135 PWM VP VN params: RFSUM=4.7k DRIVE=0
-XTOS T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 TOS
+.subckt MASTER_CARD DB16 DB8 DB4 DB223 DB2 DB135 VREF SQ2 SQ3 SQ4 SQ5 SQ6 SQ7 SN2 SN3 SN4 SN5 SN6 SN7 OUTSQ OUTSIN OUTSQD OUTSIND VS16 VS8 VS4 VS223 VS2 VS135 ANYN V33 N E P VP VN params: RFSUM=4.7k DRIVE=0 RATE=0.5 DEPTH=0 TUNE=0.5 PERC=0 DELAY=1
 XDB16 VS16 DB16 VP VN DRAWBAR_CV
 XDB8 VS8 DB8 VP VN DRAWBAR_CV
 XDB4 VS4 DB4 VP VN DRAWBAR_CV
-XDB223 VS223 VPERC DB223 VP VN DRAWBAR_SUM   ; percussion added here
+XDB223 VS223 P DB223 VP VN DRAWBAR_PERC   ; percussion lifts the pot's bottom end
 XDB2 VS2 DB2 VP VN DRAWBAR_CV
 XDB135 VS135 DB135 VP VN DRAWBAR_CV
-XDAC PWM VPERC VP VN PERC_DAC
+XCTL ANYN V33 P N E T S VP VN CONTROL RATE={RATE} DEPTH={DEPTH} TUNE={TUNE} PERC={PERC} DELAY={DELAY}
 XVR VREF VP VN VREF_GEN
 XSSQ SQ2 SQ3 SQ4 SQ5 SQ6 SQ7 VREF OUTSQ VP VN SUMMER6 RF={RFSUM}
 XSSN SN2 SN3 SN4 SN5 SN6 SN7 VREF OUTSIN VP VN SUMMER6 RF={RFSUM}
@@ -57,9 +97,9 @@ XODQ OUTSQ OUTSQD VP VN OVERDRIVE DRIVE={DRIVE}
 XODN OUTSIN OUTSIND VP VN OVERDRIVE DRIVE={DRIVE}
 .ends MASTER_CARD
 
-* ---- Key card: 25 key buffers with envelope RC, any-key-down detector
-* PIN: detector output to the Pico 2 input (0 / 3.16 V); V33: the Pico's 3.3 V
-.subckt KEY_CARD G48 G49 G50 G51 G52 G53 G54 G55 G56 G57 G58 G59 G60 G61 G62 G63 G64 G65 G66 G67 G68 G69 G70 G71 G72 K48 K49 K50 K51 K52 K53 K54 K55 K56 K57 K58 K59 K60 K61 K62 K63 K64 K65 K66 K67 K68 K69 K70 K71 K72 PIN V33 VP VN
+* ---- Key card: 25 key buffers with envelope RC, any-key detector
+* ANYN: detector output to the master card (+10.5 V no key, -10.5 V while a key sounds)
+.subckt KEY_CARD G48 G49 G50 G51 G52 G53 G54 G55 G56 G57 G58 G59 G60 G61 G62 G63 G64 G65 G66 G67 G68 G69 G70 G71 G72 K48 K49 K50 K51 K52 K53 K54 K55 K56 K57 K58 K59 K60 K61 K62 K63 K64 K65 K66 K67 K68 K69 K70 K71 K72 ANYN VP VN
 XKB48 G48 K48 VP VN KEY_BUFFER   ; C3
 XKB49 G49 K49 VP VN KEY_BUFFER   ; C#3
 XKB50 G50 K50 VP VN KEY_BUFFER   ; D3
@@ -112,7 +152,7 @@ DA70 K70 ANY 1N4148
 DA71 K71 ANY 1N4148
 DA72 K72 ANY 1N4148
 RANY ANY VN 100k
-XDET ANY PIN V33 VP VN ANYKEY_COMP
+XDET ANY ANYN VP VN ANYKEY_COMP
 .ends KEY_CARD
 
 * ---- Octave card 2: tones C2..B2, 12 crosspoints, 12 choppers
