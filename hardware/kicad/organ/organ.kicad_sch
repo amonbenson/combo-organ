@@ -23,7 +23,7 @@
 		)
 		(uuid "21b25d66-a1d4-5afd-80cf-21517fa0ebf6")
 	)
-	(text "Op-amps (5x TL074): U1 A-D tone shifters C4/C5/C6/D1 | U2 A shifter D2, B key C4, C key C5, D V_REF\nU3 drawbar 8' (4 sections in parallel) | U4 drawbar 4' | U5 A mixer, B summer, C/D unused\nReferences: sheet page x 100 (e.g. R601 = key C4 sheet); op-amps are numbered U1-U5."
+	(text "Op-amps (5x TL074): U1 A-D tone shifters C4/C5/C6/D1 | U2 A shifter D2, B key C4, C key C5, D V_REF\nU3 drawbar 8' (4 sections in parallel) | U4 drawbar 4' | U5 A mixer, B summer, C waveform buffer, D line out\nReferences: sheet page x 100 (e.g. R601 = key C4 sheet); op-amps are numbered U1-U5."
 		(exclude_from_sim no)
 		(at 119.38 152.4 0)
 		(effects

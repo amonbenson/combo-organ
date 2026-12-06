@@ -2614,37 +2614,37 @@
 			(uuid "9c311f3b-0172-5c3a-9b2a-c27b6007c5ea")
 		)
 		(pin "9"
-			(uuid "ada79de9-65cf-40fe-87d1-b6d7b1f5a64d")
-		)
-		(pin "5"
-			(uuid "3be2834e-d658-4435-a9fe-a9e7c9a7a8e5")
-		)
-		(pin "11"
-			(uuid "ef9fee14-cda2-469b-8ec2-550d8cd03d05")
-		)
-		(pin "14"
-			(uuid "0bc53d84-2056-4384-b4f1-9724979aa474")
-		)
-		(pin "10"
-			(uuid "6cf93a98-0825-4a70-a219-63a33fb337c8")
+			(uuid "9b795531-132a-40e9-9be2-ce2cd42e4a6e")
 		)
 		(pin "6"
-			(uuid "86e3e062-0644-4f8e-a7d5-309b40f73614")
-		)
-		(pin "13"
-			(uuid "16c58eba-70cd-4d95-bc8d-117541517258")
-		)
-		(pin "7"
-			(uuid "eee195a2-fc46-4258-895d-f9f8c6891c22")
-		)
-		(pin "8"
-			(uuid "b625bd2e-0a98-4d0d-9de7-6a6cb95c4217")
+			(uuid "c8dc46fa-a0fe-42a8-a85b-71929da32960")
 		)
 		(pin "12"
-			(uuid "7fc276d5-f1ac-4b2c-a865-67d342cadfe6")
+			(uuid "3ba06635-91ba-4146-81dc-592caa725b97")
+		)
+		(pin "13"
+			(uuid "dc6d4210-3286-454a-8bad-62e12c0a19e2")
 		)
 		(pin "4"
-			(uuid "6504f9d7-94b4-460b-9640-6f54236e6103")
+			(uuid "58eb5a9f-a98a-4818-a8d7-f9f8a2c6d1e5")
+		)
+		(pin "5"
+			(uuid "a4f351bb-9576-4a85-ba3b-07510da8e245")
+		)
+		(pin "7"
+			(uuid "01cd2d51-4a4d-4755-a56e-247f0536494d")
+		)
+		(pin "8"
+			(uuid "8634b0d6-356a-4fb7-8a28-8d5faea23e0e")
+		)
+		(pin "10"
+			(uuid "c7bac60f-aad4-4697-aaa6-5c17693e5519")
+		)
+		(pin "14"
+			(uuid "49a041a5-e924-49e2-83d1-fc1cfc47536d")
+		)
+		(pin "11"
+			(uuid "8188ba44-f55b-44ac-9614-759c30df23ff")
 		)
 		(instances
 			(project "organ"

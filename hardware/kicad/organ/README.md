@@ -18,7 +18,7 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
 | 4, 5 | Drawbar 8' / 4' | `drawbar.kicad_sch` (one file, two instances) | drawbar buffer (master card, 6x) |
 | 6, 7 | Key C4 / C5 | `key_buffer.kicad_sch` (one file, two instances) | key buffer + envelope RC (key card, 25x) |
 | 8 | Crosspoints and mixer | `crosspoints.kicad_sch` | crosspoints, choppers, mixer (octave card) |
-| 9 | Master output | `master_output.kicad_sch` | master square summer + output high-pass (master card) |
+| 9 | Master output | `master_output.kicad_sch` | master square summer, output high-pass, waveform buffer x4 (master card); safe line out with VOLUME (output-board input stage) |
 | 10 | Dummy loads | `dummy_loads.kicad_sch` | breadboard only: load test |
 
 ## Conventions
@@ -43,10 +43,22 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
 | U2 | shifter dummy 2 | key C4 | key C5 | V_REF |
 | U3 | drawbar 8' | drawbar 8' | drawbar 8' | drawbar 8' (4 in parallel) |
 | U4 | drawbar 4' | drawbar 4' | drawbar 4' | drawbar 4' (4 in parallel) |
-| U5 | mixer | summer | unused | unused |
+| U5 | mixer | summer | waveform buffer x4 | line-out follower |
 
 The drawbar buffer uses four TL074 sections with 47 ohm each because only TL074s are on
 hand; the full organ uses one NE5532 section per drawbar.
+
+## Outputs (revision 4)
+
+- **WAVE OUT (J901):** waveform buffer, gain 4 (30k / 10k) and 470 ohm, as in revision 4 of
+  the design: 5 V p-p nominal (three-note chord at full registration), 0.36 V p-p per
+  crosspoint. Eurorack level, for the scope or modules. Do not connect it to a line input.
+- **LINE OUT (J902, 6.35 mm TRS):** for connecting the breadboard to a mixer or audio
+  interface. Input stage of the output board: 1u film, 75k / 27k divider (x0.265) *before*
+  the op-amp, so even a clipped +/-10.5 V WAVE_SQ gives at most 1.95 V rms at full VOLUME.
+  TL074 follower (OPA2134 on the output board), VOLUME 10k log, 100 ohm tip / 100 ohm ring to
+  GND (impedance-balanced; works with TRS and TS cables). There is no J112 mute on the
+  breadboard: turn VOLUME down before switching the supply on or off.
 
 ## Checks
 
