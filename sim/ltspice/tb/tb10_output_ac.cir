@@ -1,0 +1,22 @@
+* TB10 - Waveform buffer, MIX pot and output board: frequency response
+* and mute attenuation (revision 4).
+* Source = master output (after the 1u/10k high-pass) of the square path.
+* Step FORCEMUTE 0/1 (J112 gate at -9.9 V by the comparator, or tied to 0 V)
+* and the J112 corner (Vgs(off) -1 V / -5 V, both Ron 50 ohm).
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.step param FM list 0 1
+.step param JVTO list -1 -5
+VP VP 0 12
+VN VN 0 -12
+V1 M 0 DC 0 AC 1
+XWS M WSQ VP VN WAVE_BUF
+XWN 0 WSN VP VN WAVE_BUF
+XMIX WSQ WSN MIX MIX_POT POS=0
+XOB MIX LINE HPL HPR SPK VP VN OUTPUT_BOARD VOL=1 FORCEMUTE={FM}
+RLL LINE 0 10k
+RHL HPL 0 32
+RHR HPR 0 32
+.ac dec 50 1 200k
+.save V(WSQ) V(MIX) V(LINE) V(HPL) V(HPR) V(XOB:G) V(XOB:X)
+.end

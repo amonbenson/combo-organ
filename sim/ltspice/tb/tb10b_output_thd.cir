@@ -1,0 +1,20 @@
+* TB10b - Output board distortion and clipping (revision 4).
+* 1 kHz sine at the board input: 2.5 V peak (5 V p-p nominal) and 10.5 V
+* peak (maximum the waveform buffers can deliver). VOLUME full.
+* Loads: line 10k; headphones 32 ohm (step) or 300 ohm.
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.param A=2.5 RH=32
+.step param RH list 32 300
+.step param A list 2.5 10.5
+VP VP 0 12
+VN VN 0 -12
+V1 IN 0 SINE(0 {A} 1k)
+XOB IN LINE HPL HPR SPK VP VN OUTPUT_BOARD VOL=1
+RLL LINE 0 10k
+RHL HPL 0 {RH}
+RHR HPR 0 {RH}
+.tran 0 60m 0 2u
+.options plotwinsize=0
+.save V(IN) V(LINE) V(HPL) I(RHL) V(XOB:G)
+.end

@@ -5,7 +5,7 @@ Simulation of the complete instrument at component level: every one of the 150 c
 V_REF and the master summers is in the netlist. The design document
 ([../docs](../docs)) is the specification. Where the simulation showed that a part of it would
 not work as intended with real component behaviour, the circuit was revised. Those revisions
-(R1–R9b) are listed below and are carried over into the design document (revision 3b).
+(R1–R12) are listed below and are carried over into the design document (revision 4).
 
 Current pitch layout: keys C3–C5, tones C2–E7 on octave cards 2–7, TOS = Raspberry Pi Pico 2
 producing C8–B8. Everything pitch-related comes from [tools/organ_spec.py](tools/organ_spec.py).
@@ -200,6 +200,30 @@ gate blocking of stage 2. Gain matches within 0.23 dB, and H2/H3 within 2.7 dB, 
 full chords at high DRIVE (plugdata 3–14 dB lower: the circuit's dynamic bias asymmetry is only
 partly modelled).
 
+Revision 4 removed the overdrive from the signal path (design document, Appendix F). The
+generated system netlists still contain it (outputs OUTSQD/OUTSIND, DRIVE 0); all system checks
+and audio renders use the master outputs OUTSQ/OUTSIN before it, so they are unaffected.
+
+### R10–R12 – Waveform buffers, output board, power supply (revision 4)
+
+Block testbenches only (not part of the full-instrument run):
+
+- tb10: waveform buffer (×4) + MIX pot + output board, AC response and mute attenuation
+  (J112 corners Vgs(off) −1 / −5 V at R_DS(on) 50 Ω).
+- tb10b: 1 kHz distortion and clipping at 5 V p-p and 21 V p-p, phones 32 Ω / 300 Ω.
+- tb10c: power-on / power-off pop with the real V_REF generator and master summer on ramping
+  rails, mute fitted / omitted.
+- tb12 / tb12b: +12 V post-filter (10 µH, 47 µF) and LM317 (LT317A model) after the DC/DC
+  converter: ripple rejection, output impedance, load step, start-up.
+
+The simulation changed the output board four times: the input divider moved before the first
+op-amp (an NE5532 follower clipped at 10.5 V peaks); 1 µF instead of 10 µF input coupling (the
+10 µF were still settling when the mute released); a power-fail detector (without it the mute
+engaged only when the rails were down to ±3 V); and a slow-unmute / fast-mute gate drive (the
+hard gate edge injected a 0.12 V spike). The line buffer is an OPA2134: the NE5532 macromodel's
+300 kΩ input resistance loaded the 20 kΩ divider by 0.6 dB, and a FET input is the better choice
+behind that source impedance anyway.
+
 ## Figures
 
 ![Key buffer envelope](results/figures/envelope.png)
@@ -224,6 +248,8 @@ See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
 | Any-key detector (tb08) | Pico input 0 / 3.18 V; high 2.0 ms after the first key, low 13.4 ms after the last release; legato holds it high |
 | Percussion (tb08) | DAC 7.8 V full scale, attack 2 ms, ripple 0.8 mV; 2⅔′ tone −1 / −6.6 / −16.5 dB at 25 / 100 / 200 ms, gone after 300 ms |
 | Overdrive (tb09) | see R9 |
+| Waveform buffer, output board (tb10) | ×3.81 to the MIX pot; line 0.46 V rms nominal / 1.95 V rms max; phones 32 Ω 65 mA peak max; THD ≤ 0.0013 %; mute −51.7 dB, power-on pop 194 → 0.5 mV, power-off pop 425 → 19 mV |
+| +12 V supply (tb12) | ≥ 58 dB rejection of the DC/DC output; 0.6 mV p-p residual of 100 mV p-p at 300 kHz; 26 mV for a 200 mA load step |
 
 ## System results
 

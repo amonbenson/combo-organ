@@ -32,3 +32,33 @@ X1 inp inn vp vn out level2 Avol=100k GBW=10Meg Slew=9Meg Ilimit=38m Rail=2 Vos=
 .model SWKEY SW(Ron=0.05 Roff=1G Vt=0.5 Vh=0.1)
 
 .lib UniversalOpAmp2.lib
+
+* --- Revision 4 (output board) ---------------------------------------
+* NJM4556A (one section): headphone driver. GBW 8 MHz, SR 3 V/us,
+* output current ~70 mA, swing ~ rail-1.5 V (JRC datasheet, typ.)
+.subckt NJM4556 inp inn vp vn out
+X1 inp inn vp vn out level2 Avol=100k GBW=8Meg Slew=3Meg Ilimit=70m Rail=1.5 Vos=0 Rin=1Meg
+.ends NJM4556
+
+* J112 N-JFET mute switch. Datasheet: Vgs(off) -1 ... -5 V, Rds(on) <= 50 ohm.
+* No vendor model in the LTspice library: square-law model, set per testbench
+* to one of the two datasheet corners, both at the maximum on-resistance
+* 1/(2 Beta |Vto|) = 50 ohm:
+*   JVTO=-1 JBETA=10m  (turns off early, highest Ron)
+*   JVTO=-5 JBETA=2m   (needs the most negative gate to stay off)
+.param JVTO=-5
+.param JBETA={1/(100*abs(JVTO))}
+.model JMUTE NJF(Vto={JVTO} Beta={JBETA} Lambda=10m Rd=1 Rs=1 Cgd=5p Cgs=5p Is=10f)
+
+* BZX79-C6V2 zener (mute reference on the output board)
+.model BZX6V2 D(Is=1n Rs=10 Cjo=100p BV=6.2 IBV=5m)
+
+* BAT85 Schottky (gate clamp of the mute JFET)
+.model BAT85 D(Is=200n Rs=1 N=1.05 Cjo=10p BV=30 IBV=1u)
+
+* OPA2134 (one section): FET-input audio op-amp, line buffer on the output
+* board. GBW 8 MHz, SR 20 V/us, output current ~40 mA, swing ~ rail-1 V at
+* 2k load (TI datasheet, typ.). FET input: no input-resistance loading.
+.subckt OPA2134 inp inn vp vn out
+X1 inp inn vp vn out level2 Avol=1Meg GBW=8Meg Slew=20Meg Ilimit=40m Rail=1 Vos=0 Rin=1T
+.ends OPA2134

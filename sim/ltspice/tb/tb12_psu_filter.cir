@@ -1,0 +1,25 @@
+* TB12 - +12 V post-filter and regulator after the isolated DC/DC (revision 4).
+* DC/DC output (+15 V) -> 10uH (0.1 ohm) -> 47u electrolytic (ESR 0.3 ohm)
+* -> LT317A (LM317), 243 ohm / 2.10k (12.05 V), 10u on ADJ, 10u + 100n out.
+* Load 300 mA (Section 13 current budget). The -12 V rail (LM337) is the
+* mirror image and is not simulated (no LT337 model in LTspice).
+* AC 1: ripple rejection from the DC/DC output to +12 V.
+* AC 2 (step): output impedance (1 A AC current into the output).
+.include ../lib/organ_models.lib
+.lib LT317A.sub
+.param MODE=0
+.step param MODE list 0 1
+VIN DCDC 0 DC 15 AC {1-MODE}
+L1 DCDC N1 10u Rser=0.1
+C1 N1 0 47u Rser=0.3
+C1B N1 0 100n
+XU1 ADJ OUT N1 LT317A
+R1 OUT ADJ 243
+R2 ADJ 0 2.10k
+CADJ ADJ 0 10u Rser=0.1
+CO OUT 0 10u Rser=0.1
+COB OUT 0 100n
+ILOAD OUT 0 DC 0.3 AC {MODE}
+.ac dec 50 10 2Meg
+.save V(OUT) V(N1) V(DCDC)
+.end

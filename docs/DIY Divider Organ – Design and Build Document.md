@@ -1,6 +1,6 @@
 # DIY Divider Organ – Design and Build Document
 
-Nov 17, 2026 · @Amon Benson · Revision 3b (see Section 12)
+Dec 6, 2026 · @Amon Benson · Revision 4 (see Section 14)
 
 ## 1. Overview
 
@@ -13,15 +13,15 @@ The instrument is a 25-key divider organ with six drawbars. It uses DC keying th
 | Tone generation | Raspberry Pi Pico 2 as TOS (C8–B8) and divider chain down to C2 |
 | Tones used | 65 (C2–E7) |
 | Crosspoints | 150 (25 keys × 6 footages) |
-| Outputs | square output, sine output, each also through an overdrive stage (DRIVE fader) |
-| Effects | Hammond-style percussion (3rd harmonic, single trigger, on/off switch); delayed vibrato (switch); overdrive (fader) |
-| Supply | ±12 V, GND; +5 V for the Pico 2 is derived on the master card |
+| Outputs | square and sine waveform signals at 5 V p-p (Eurorack level), blended by the MIX pot; output board with line output (6.35 mm TRS, impedance-balanced) and headphone output (6.35 mm stereo, VOLUME pot) |
+| Effects | Hammond-style percussion (3rd harmonic, single trigger, on/off switch); delayed vibrato (switch). Audio effects (filter, overdrive, chorus) are planned as Eurorack-level modules between the MIX pot and the output board |
+| Supply | one external 24 V DC adapter (Class II); inside only low voltage: isolated DC/DC converter and linear regulators make ±12 V; +5 V for the Pico 2 is derived on the master card |
 | Diodes | 1N4148 throughout |
-| Construction | 6 octave cards, 1 key card, 1 master card on a backplane with DIN 41612 connectors (96 pins) |
+| Construction | 6 octave cards, 1 key card, 1 master card on a backplane with DIN 41612 connectors (96 pins); separate output board and power board |
 
-All values in this document were verified by an LTspice simulation of the complete instrument (every crosspoint, chopper, divider and op-amp) unless they are marked **(not simulated)**. The simulation, its results and audio renders are in the repository under `sim/`. Section 10 lists what was verified and what is still open.
+All values in this document were verified by an LTspice simulation of the complete instrument (every crosspoint, chopper, divider and op-amp) unless they are marked **(not simulated)**. The simulation, its results and audio renders are in the repository under `sim/`. The output board and the power supply (Sections 10 and 11) were verified on block testbenches, not in the full-instrument run. Section 12 lists what was verified and what is still open.
 
-Reading order: Section 2 fixes the vocabulary. Sections 3–5 explain the circuit. Sections 6–9 turn it into hardware. Section 11 keeps the background discussion that led to the design. Section 12 lists the revisions.
+Reading order: Section 2 fixes the vocabulary. Sections 3–5 explain the circuit. Sections 6–9 turn it into hardware. Section 10 describes the output board, Section 11 the power supply. Section 13 keeps the background discussion that led to the design. Section 14 lists the revisions.
 
 ## 2. Terminology
 
@@ -64,8 +64,13 @@ Each concept has exactly one term in this document. Pitches use scientific pitch
 | any-key detector | ANYKEY | Diode-OR of all key lines and a comparator on the key card. High while at least one key line is above 3 V. Input of the Pico 2. |
 | percussion | – | Decaying voltage added to the 2⅔′ drawbar bus when the first key goes down after all keys were up (single trigger). |
 | vibrato delay | – | The vibrato starts only 300 ms after the first key goes down. |
-| overdrive stage | – | JFET "tube" preamp (two J201 stages) with cabinet low-pass after each master output. Its DRIVE fader goes from clean to maximum distortion. |
-| master card | – | Plug-in card with TOS, drawbar buffers, V\_REF buffer and the output stages. |
+| waveform buffer | – | Gain-4 stage after each master output on the master card. Brings the square and the sine to the waveform level. |
+| waveform level | – | 5 V p-p nominal (a three-note chord at full registration), at most ±10.5 V. Compatible with Eurorack audio inputs. |
+| MIX pot | – | Panel potentiometer that blends the square (one end) and the sine (other end) waveform signals. |
+| output board | – | Separate PCB with the line output, the headphone amplifier and the mute. Input: one 3.5 mm jack at waveform level; power: Eurorack header. Not on the backplane. |
+| mute | – | J112 shunt at the output board input. Holds the outputs silent for 1 s after power-on and as soon as the supply fails. |
+| power board | – | Board at the 24 V inlet: protection, isolated DC/DC converter, ±12 V regulators, distribution to the backplane and to Eurorack power headers. |
+| master card | – | Plug-in card with TOS, drawbar buffers, V\_REF buffer, master summers and waveform buffers. |
 | backplane | – | Board that connects all cards. |
 | slot | – | One connector position on the backplane. |
 | key window | – | The 52 key pins of an octave card connector (pins p = 0 … 51). |
@@ -87,7 +92,7 @@ Signal path:
 4. Each crosspoint passes a tone current I\_T ≈ (V\_D − 3.4 V) / (R\_A + R\_B) while its key is pressed, and nothing while it is released.
 5. All crosspoints of one tone feed the same tone node. The chopper of that tone sends the summed current to the mixer input while the raw square is high, and into the divider output while it is low.
 6. Each octave card has one mixer. Its output is the card square output; the sine filter turns it into the card sine output.
-7. The master card sums the six card outputs into the master square output and the master sine output, and passes each through an overdrive stage.
+7. The master card sums the six card outputs into the master square output and the master sine output and brings each to the waveform level (5 V p-p). The MIX pot blends the two; the output board turns the blend into the line and headphone outputs. Effect modules can later be inserted between the MIX pot and the output board.
 8. The any-key detector tells the Pico 2 when the first key goes down. The Pico then fires the percussion envelope onto the 2⅔′ drawbar bus and starts the vibrato after a delay.
 
 &#91;embedded content: signal flow · key card, master card, octave card\]
@@ -147,7 +152,7 @@ The complete schematic of one signal path follows in Section 5.
 
 ## 5. Supporting circuits
 
-Everything around the crosspoints is standard op-amp circuitry on ±12 V. All stages after the mixers are DC-coupled and referenced to V\_REF; only the master outputs have a coupling capacitor.
+Everything around the crosspoints is standard op-amp circuitry on ±12 V. All stages after the mixers are DC-coupled and referenced to V\_REF; only the master outputs have a coupling capacitor. From the waveform buffers on, signals are referenced to GND.
 
 ### Top-octave synthesizer: Raspberry Pi Pico 2 (master card)
 
@@ -225,7 +230,7 @@ Pico 2 interfaces: 12 note outputs; ADC inputs for tune, vibrato depth and rate;
 - Square summer and sine summer: inverting summers with the non-inverting input at V\_REF, a 10 kΩ input resistor per octave card (trim here to balance the octaves) and **4.7 kΩ feedback**.
 - The summer output only rises above V\_REF. The 8 V of headroom therefore allows about 85 full-drawbar crosspoints to be high at the same time: ten fingers with all six drawbars (60) stay clean. With 10 kΩ feedback the limit would be about 40. Only the all-keys, all-drawbars cluster (150) clips.
 - Each master output: 1 µF in series and 10 kΩ to GND (high-pass at 16 Hz). This removes V\_REF and the slow DC step. One crosspoint at full drawbar gives 94 mV p-p at the output.
-- The overdrive stage follows each master output.
+- The waveform buffer follows each master output.
 
 ### Any-key detector (key card)
 
@@ -242,29 +247,17 @@ Pico 2 interfaces: 12 note outputs; ADC inputs for tune, vibrato depth and rate;
 - Because the bus is limited, the percussion is full only when the 2⅔′ drawbar is pushed in (the classic Hammond registration, e.g. 16′ 8′ with percussion).
 - Simulated (2⅔′ drawbar in, 2⅔′ tone of the first key): −1 dB at 25 ms, −6.6 dB at 100 ms, −16.5 dB at 200 ms, below −35 dB after 300 ms. Attack 2 ms. PWM ripple on the bus 0.8 mV (36.6 kHz).
 
-### Overdrive stage (master card, 2×)
+### Waveform buffers (master card, 2×) and MIX pot (panel)
 
-A "tube" preamp emulation after each master output (square and sine): two J201 JFET common-source stages. A JFET has a square-law transfer curve like a triode. It therefore distorts mainly into the 2nd harmonic and compresses gradually instead of clipping; the stronger 3rd harmonic appears only when chords drive it hard.
+The two master outputs are brought to a level that Eurorack modules accept, so that filters, overdrive or chorus circuits designed for Eurorack can later be inserted between the MIX pot and the output board without level adaptation.
 
-- Input buffer: TL074 follower (dry signal).
-- JFET stage (2× in series): J201, 15 kΩ from +12 V to the drain, 220 Ω plus 820 Ω ∥ 22 µF in the source (I\_D ≈ 0.33 mA, drain at about 6.7 V, gain about 13). 1 µF / 1 MΩ coupling to the gate. Each stage gets a trimmer in the source to set the drain to 6.5–7 V, because J201s vary.
-- DRIVE is a dual-gang potentiometer:
-  - gang 1 sets the level into the JFETs: 0.08 · 10^(−0.5 · (1 − DRIVE)), i.e. −10 … 0 dB (an attenuator 100 kΩ … 8 kΩ before the first gate);
-  - gang 2 crossfades from the dry signal (DRIVE 0) to the JFET path (DRIVE 1), linear.
-- The JFET path is scaled back by 1/(0.08 · 172) (divider plus TL074 follower), so that a single note keeps its level at full DRIVE.
-- Cabinet: 2nd-order Sallen-Key Butterworth low-pass at 3.5 kHz (10 kΩ, 10 kΩ, 6.8 nF, 3.3 nF, TL074 follower) for the sum.
-- One TL074 per stage (buffer, JFET-path follower, crossfade buffer, cabinet filter).
-- DRIVE 0 is the dry signal only, so it is clean and the JFETs add no noise.
-- Simulated (1 kHz sine, settled):
-
-  | Setting | Gain | H2 | H3 | THD |
-  | --- | --- | --- | --- | --- |
-  | DRIVE 0, 1 V peak | 0.0 dB | – | – | 0 % |
-  | DRIVE 1, single note (0.1 V) | −0.1 dB | −32.5 dBc | −64 dBc | 2.4 % |
-  | DRIVE 1, medium (0.3 V) | −0.3 dB | −22.4 dBc | −45 dBc | 7.6 % |
-  | DRIVE 1, full chord (1 V) | −6.6 dB (compression) | −23 dBc | −14 dBc | 21 % |
-
-  The first diode-clipping version (revision 3) reached 15–20 % THD with a dominant 3rd harmonic already on single notes, which sounded harsh.
+- Waveform buffer: one TL074 section per output, non-inverting, gain 1 + 30 kΩ / 10 kΩ = 4, directly after the 1 µF / 10 kΩ high-pass of the master output, 470 Ω in series at the output. One TL074 serves both (two sections spare).
+- Waveform level: 5 V p-p nominal. The reference is a three-note chord at full registration: 1.29 V p-p at the master output (simulated, `demo_c_registration`), 4.9 V p-p at the MIX pot. One crosspoint at full drawbar gives 0.36 V p-p.
+- Headroom: the TL074 limits at ±10.5 V (21 V p-p), when about 55 full-drawbar crosspoints are high at the same time. The buffer, not the master summer (85), is now the first stage to clip; a ten-finger chord at full registration reaches the limit only at the moments when almost all its squares are high together. Eurorack audio inputs are designed for 10 V p-p and tolerate ±10–12 V, so the 5 V p-p reference leaves 6 dB in an effect module for chords.
+- Connection: a 3-pin header on the master card (SQUARE, AGND, SINE) and a shielded cable to the MIX pot.
+- MIX pot: 10 kΩ linear. Square at one end, sine at the other, the wiper is the blend. The 470 Ω output resistors limit the crosstalk at the end stops to −27 dB. Source impedance at the wiper at most 2.7 kΩ: −0.2 dB into the 102 kΩ input of the output board.
+- MIX output: the wiper and AGND run on a short shielded cable that ends in a 3.5 mm mono plug and plugs into the input jack of the output board. Effect modules are later inserted by plugging this cable into the first module and patching the last module into the output board with a standard Eurorack patch cable.
+- Simulated (TB10): gain to the MIX pot end ×3.81 (+11.6 dB).
 
 Schematic of one complete signal path (one key, one drawbar, one crosspoint, one chopper, mixer):
 
@@ -386,7 +379,7 @@ The backplane has eight slots in a fixed order with DIN 41612 connectors (3 rows
 
 | Slot | Card | Connections |
 | --- | --- | --- |
-| 1 | master card | TOS (Pico 2 and level shifters: 12 raw squares C8–B8 to slot 3), ANYKEY in, percussion DAC, 6 drawbar buses, V\_REF bus, 6 card square outputs and 6 card sine outputs in, overdrive stages, master outputs to the jacks, PERC / VIB DELAY switches and DRIVE fader, power input |
+| 1 | master card | TOS (Pico 2 and level shifters: 12 raw squares C8–B8 to slot 3), ANYKEY in, percussion DAC, 6 drawbar buses, V\_REF bus, 6 card square outputs and 6 card sine outputs in, master summers, waveform buffers (header to the MIX pot), PERC / VIB DELAY switches |
 | 2 | key card | 25 key lines out to the key staircase; ANYKEY to the master card; ribbon cable to the keyboard |
 | 3 | octave card 7 | raw squares in from the TOS |
 | 4 – 8 | octave cards 6, 5, 4, 3, 2 | raw squares in from the slot to the left |
@@ -449,7 +442,7 @@ Pins c14–c25 of each octave-card slot connect to pins c1–c12 of the slot to 
 
 ### Grounding and supply
 
-- Separate AGND and DGND planes, joined at one star point on the master card.
+- Separate AGND and DGND planes, joined at one star point on the master card. The power board feeds ±12 V and its 0 V into the backplane at slot 1 (screw terminal or 3-pin connector next to the master card connector); its 0 V wire ends at this star point (Section 11).
 - CD4013 dividers and the CD40109B level shifters get their own +12 V digital rail (c27), filtered from the main +12 V.
 - The Pico 2 and its +5 V regulator sit on DGND, next to the level shifters and away from the summers.
 - 10 µF per rail at each slot, 100 nF at each IC on the cards.
@@ -457,14 +450,155 @@ Pins c14–c25 of each octave-card slot connect to pins c1–c12 of the slot to 
 
 The master card and the key card use their own pinout; only their signal list above is fixed so far.
 
-## 10. Verification and open items
+## 10. Output board
+
+The output board turns the waveform-level signal from the MIX pot (or, later, from the last effect module) into the line output and the headphone output. It is a separate PCB, not connected to the backplane: one 3.5 mm input jack and one Eurorack power header. A speaker amplifier can be added later through a prepared header.
+
+### Signal path
+
+1. Input: 3.5 mm mono jack (Thonkiconn PJ398SM type), 1 µF film coupling capacitor, then a 75 kΩ / 27 kΩ divider to node X (×0.265, input impedance 102 kΩ). The divider comes first so that ±10.5 V at the input can never clip an op-amp, and the 75 kΩ protect the inputs against any patch-cable mistake.
+2. Mute: J112 JFET from X to GND (Section "Mute" below).
+3. Line buffer: OPA2134 section A as voltage follower from X. Output through 100 Ω to the tip of the line jack. A FET-input op-amp is used because X has a source impedance of 20 kΩ: no bias-current offset, no current noise.
+4. Line output: 6.35 mm TRS jack, impedance-balanced: tip = signal through 100 Ω, ring = 100 Ω to GND, sleeve = GND. Works with balanced inputs (common-mode rejection) and with mono TS cables. Fixed level, not affected by VOLUME.
+5. VOLUME: 10 kΩ log potentiometer, fed by the line buffer.
+6. Headphone amplifier: NJM4556A, one section per side, both driven from the VOLUME wiper (mono on both sides). Non-inverting gain 1 + 5.1 kΩ / 10 kΩ = 1.51; 33 Ω in series at each output. The NJM4556A drives up to 70 mA.
+7. Headphone output: 6.35 mm stereo jack with switch contact. The switch contact is routed to the speaker header (HP_DET) to mute the speakers later.
+8. Speaker feed: OPA2134 section B buffers the VOLUME wiper for the later speaker amplifier (header J4).
+
+### Mute
+
+The outputs stay silent while the supply comes up (the master summers follow the V\_REF ramp, and the master high-pass turns it into a thump) and as soon as the supply fails (V\_REF follows the +12 V rail down). The mute works with an RC delay only; it does not depend on the Pico 2.
+
+- Switch: J112 from X (drain) to GND (source). Gate at 0 V: on (≤ 50 Ω), X is shorted. Gate at −9 V: off. Without supply the gate sits at 0 V, so the board is muted whenever it is unpowered.
+- Delay: node T is charged from +12 V through 2.2 MΩ, with 4.7 MΩ and 470 nF to GND (τ = 0.7 s).
+- Power-fail: a 1N4148 from T to S = 0.545 · V+ (10 kΩ / 12 kΩ divider) holds T at 6.8 V and pulls it down as soon as +12 V sags. The same path empties the delay capacitor at power-off, so a quick off/on cycle starts a new full delay.
+- Comparator: TL072 section A. + input: 6.2 V reference (BZX79-**B**6V2, 2 % tolerance, fed with 4.7 kΩ from +12 V) through 10 kΩ, with 1 MΩ hysteresis from the output. − input: T. While T is below the reference (start-up, power-fail) the output is high: muted.
+- Gate drive, asymmetric: unmute slowly, mute fast. Comparator low (−10.5 V): 1N4148 + 100 kΩ pull the gate to −9 V against 100 nF on the gate (τ 9 ms), so the gate edge injects no click. Comparator high: a second 1N4148 + 4.7 kΩ pull the gate up within about 1 ms; a BAT85 Schottky clamps it at +0.3 V. 1 MΩ from gate to GND holds it at 0 V without supply.
+- TL072 section B is unused (follower with + input at GND).
+
+### Parts
+
+| Part | Value | Note |
+| --- | --- | --- |
+| U1 | OPA2134 | A: line buffer, B: speaker feed buffer |
+| U2 | TL072 | A: mute comparator, B: unused |
+| U3 | NJM4556A | headphone L / R |
+| Q1 | J112 | mute switch; Vgs(off) −1 … −5 V, R\_DS(on) ≤ 50 Ω |
+| Input | 1 µF film, 75 kΩ, 27 kΩ | 1 % resistors |
+| Line output | 100 Ω (tip), 100 Ω (ring to GND) | 6.35 mm TRS jack |
+| Headphones | 5.1 kΩ / 10 kΩ per side, 33 Ω series | 6.35 mm stereo jack with switch |
+| VOLUME | 10 kΩ log |  |
+| Mute delay | 2.2 MΩ, 4.7 MΩ, 470 nF film; 1N4148; 10 kΩ / 12 kΩ |  |
+| Mute reference | BZX79-B6V2, 4.7 kΩ, 10 kΩ, 1 MΩ |  |
+| Gate drive | 2 × 1N4148, 100 kΩ, 4.7 kΩ, BAT85, 100 nF, 1 MΩ |  |
+| Power | Eurorack 10-pin header (2 × 5, −12 V at pin 1, red stripe); per rail 1N5819 in series (reverse-cable protection), 10 Ω and 22 µF; 100 nF at each IC | **(not simulated)** |
+
+### Connectors
+
+| Connector | Signals |
+| --- | --- |
+| J1 input | 3.5 mm mono jack: waveform level from the MIX pot or the last effect module |
+| J2 line | 6.35 mm TRS jack |
+| J3 headphones | 6.35 mm stereo jack with switch contact |
+| J4 speaker (prepared, not fitted in the first version) | SPK (buffered, after VOLUME), GND, HP\_DET (headphone jack switch), MUTE (comparator output; needs a level adapter for the amplifier's mute input) **(not simulated)** |
+| J5 power | Eurorack 10-pin, from the power board |
+
+### Levels (simulated, TB10)
+
+Sine 1 kHz at the input; line output into 10 kΩ; VOLUME full.
+
+| Point | Nominal (5 V p-p input) | Maximum (21 V p-p input) |
+| --- | --- | --- |
+| Line output | 0.46 V rms (−6.7 dBV) | 1.95 V rms (+8 dBu), the level of a CD player: every line input accepts it without a pad |
+| Headphones 32 Ω | 0.35 V rms (3.8 mW) | 1.47 V rms (67 mW), 65 mA peak (limit of the NJM4556A: 70 mA) |
+| Headphones 300 Ω | 0.64 V rms (1.4 mW) | 2.68 V rms (24 mW) |
+| THD (line and headphones) | 0.0002–0.0008 % | 0.0013 % |
+
+- Frequency response, board input to line output: −11.6 dB, flat within 0.03 dB from 20 Hz to 20 kHz. The low end of the whole chain is set by the 16 Hz master high-pass.
+- Mute attenuation: −51.7 dB with both J112 corners (Vgs(off) −1 V and −5 V, R\_DS(on) at the 50 Ω maximum).
+- Power-on (rails up in 20 ms, real V\_REF generator and master summer, MIX at the centre): without the mute 194 mV peak at the line output, with the mute 0.5 mV (−52 dB). The mute releases 1.03 s after the rails are up. A test tone afterwards passes unchanged.
+- Power-off (rails decay with τ = 20 ms): without the mute 425 mV, with the mute 19 mV (−27 dB). The comparator flips when +12 V has sagged to 9.1 V (static threshold about 10.5 V; the delay node lags the fast decay), and the gate is fully up at 8.9 V.
+
+## 11. Power supply
+
+The whole organ runs from one external 24 V DC adapter. The adapter is a certified, enclosed Class II unit, so no mains voltage enters the chassis. Inside, the power board protects the 24 V input, converts it with an isolated DC/DC converter to ±15 V and regulates that linearly to ±12 V. The 24 V rail is also the future supply of the speaker amplifier, which then needs no second adapter.
+
+```
+24 V DC adapter (Class II, 90 W) ─ locking DC inlet ─ POWER switch ─ fuse T 4 A ─ reverse-polarity P-MOSFET ─ 470 µF ─┬─ (later: speaker amplifier, 24 V)
+                                                                                                                       │
+                                                                                     10 µH + 47 µF ─ DC/DC 24 V → ±15 V (isolated)
+                                                                                                                       │
+                                                                       per rail: 10 µH + 47 µF ─ LM317 / LM337 → ±12 V ─┬─ backplane (slot 1)
+                                                                                                                         └─ Eurorack power headers (output board, effect modules)
+```
+
+### Why this structure
+
+- One plug, no mains in the chassis: only the adapter touches mains. A 12 V AC wall transformer with a half-wave ±12 V circuit would have been enough for the electronics (about 7 W), but cannot also feed a speaker amplifier.
+- Isolated DC/DC converter: the 24 V return (later carrying the large, pulsed currents of the speaker amplifier) is galvanically separate from the organ ground. Organ ground and 24 V ground meet at exactly one point, the input ground of the speaker amplifier, once it exists.
+- Linear post-regulators: the DC/DC switching residue (hundreds of kHz) is removed by the LC filters; the regulators remove the rest and the low-frequency load changes. The result is as quiet as a supply with a mains transformer.
+- Class II adapter (2-pin, no protective earth): a 3-pin adapter would connect the organ ground to mains earth, and the line output together with an earthed mixer would form a hum loop.
+
+### Parts
+
+| Block | Part | Note |
+| --- | --- | --- |
+| Adapter | 24 V DC, ≥ 3.75 A (90 W), Class II, desktop type (e.g. MEAN WELL GST90 / GSM90 series in the 2-pin Class II version) | the first version needs less than 15 W; the reserve is for the speaker amplifier |
+| DC inlet | locking connector rated ≥ 5 A matching the adapter plug (4-pin power DIN or locking 5.5 / 2.5 mm barrel) | a non-locking barrel can be pulled out while playing |
+| Power switch | panel switch, ≥ 5 A at 24 V DC | in the 24 V line, before all branches |
+| Fuse | T 4 A (5 × 20 mm) |  |
+| Reverse polarity | P-MOSFET IRF4905 in the plus line; 12 V zener gate–source, 100 kΩ gate–GND | 20 mΩ: 0.3 W at 4 A, no heatsink |
+| Bulk capacitor | 470 µF / 35 V low-ESR |  |
+| DC/DC input filter | 10 µH + 47 µF / 50 V | keeps the converter's input ripple off the 24 V rail |
+| DC/DC converter | MEAN WELL DKE15B-15: 18–36 V in, ±15 V / 0.5 A each, 15 W, 1000 V DC isolation (data from distributor listings; check against the manufacturer data sheet before ordering) | about 280 mA per rail used, the rest is reserve for effect modules |
+| Post-filter (per rail) | 10 µH (≥ 1 A, ≤ 0.1 Ω), 47 µF / 25 V electrolytic (ESR about 0.3 Ω), 100 nF | the electrolytic's ESR damps the LC resonance |
+| Regulators | LM317 (+12 V) and LM337 (−12 V), TO-220, 243 Ω / 2.10 kΩ (12.05 V nominal; 11.6–12.5 V with the reference tolerance), 10 µF on ADJ, 10 µF + 100 nF at the output, 1N4002 protection diodes (output → input, ADJ → output) | 0.9 W each: small clip-on heatsink (≤ 25 K/W) |
+| Distribution | screw terminal or 3-pin connector to the backplane (+12 V, AGND, −12 V; 0.75 mm² wire); 4 × Eurorack 16-pin power headers (2 × 8: −12 V pins 1–2, GND pins 3–10, +12 V pins 11–12; pins 13–16 (+5 V, CV, gate) not connected) | modules that need +5 V would need an extra regulator |
+
+The protection, the DC/DC converter itself and the LM337 are **(not simulated)**.
+
+### Grounding
+
+- The power board's 0 V (the common of the isolated ±15 V output) runs on its own wire to the AGND/DGND star point on the master card (Section 9). The Eurorack headers share this 0 V.
+- In the first version the 24 V return is not connected to the organ ground at all. The organ ground gets its reference through the line output (the mixer) and the chassis.
+- A metal chassis is connected to the star point with one wire. The jack sleeves on the output board connect to the board ground only (insulated jacks or insulating washers in a metal panel), so that the chassis does not form a second ground path.
+- Later, the speaker amplifier runs from the 24 V rail. Its input ground is the one point where the 24 V return meets the organ ground. Its speaker outputs are bridged and must never be connected to ground.
+
+### Current budget (estimate, not simulated)
+
+| Load | +12 V | −12 V |
+| --- | --- | --- |
+| Key card: 7 × TL074; released crosspoints sinking into the key buffers (150 × 0.52 mA at full drawbars) | 40 mA | 120 mA |
+| Master card: drawbar NE5532s (incl. the 78 mA crosspoint load), V\_REF, summers, percussion DAC, waveform buffers | 130 mA | 50 mA |
+| 6 octave cards: TL074; CD4013 on the digital rail | 40 mA | 35 mA |
+| Pico 2 and level shifters (+5 V from +12 V) | 30 mA | – |
+| Output board (headphones loud) | 40 mA | 40 mA |
+| **Total** | **≈ 280 mA** | **≈ 245 mA** |
+
+This is about 8 W from the ±15 V converter, roughly 10 W from the adapter. The DKE15B-15 leaves about 220 mA (+12 V) and 250 mA (−12 V) for effect modules. Measure the first built cards to confirm.
+
+### Simulated (TB12, +12 V rail with the LT317A model)
+
+- Rejection from the DC/DC output to +12 V: −90 dB at 100 Hz, −61 dB at 100 kHz, −72 dB at 300 kHz, −76 dB at 1 MHz; worst case −58 dB at 8 kHz, near the LC resonance.
+- LC resonance peak +3.2 dB at 6.3 kHz (damped by the 47 µF ESR); output impedance at most 0.2 Ω.
+- 100 mV p-p ripple at 300 kHz from the converter leaves 0.6 mV p-p on the +12 V rail.
+- Load step 100 → 300 mA: 26 mV dip.
+- Start-up: the 10 µF on ADJ gives a soft start; +12 V is reached 79 ms after the converter starts, without overshoot.
+
+### Later: speaker amplifier
+
+For the cabinet version, a TPA3116D2 class-D amplifier (2 × about 30 W into 8 Ω at 24 V) runs directly from the protected 24 V rail. Its input comes from J4 (SPK) on the output board; the mute output of the output board and the headphone switch (HP\_DET) drive its mute input, so the speakers stay silent during power-up and while headphones are plugged in. The SB 15 NRX2C-8 / SB 26 STC speakers need their own closed sub-enclosures of the volume their crossover was designed for inside the cabinet. **(not designed yet)**
+
+## 12. Verification and open items
 
 The whole instrument was simulated in LTspice: all 150 crosspoints, 65 choppers, 72 dividers, 25 key buffers, 6 drawbar buffers, 6 mixers, 12 Sallen-Key stages, V\_REF and the master summers, with the Pico 2 TOS as ideal sources at its quantized frequencies. Every block was first verified on its own testbench. The netlists of the cards and the backplane are generated from the rules of Sections 6 and 9 and checked against the tables. Results, scripts and audio renders: repository folder `sim/` (`sim/README.md`).
 
 ### Models
 
 - 1N4148: LTspice standard model, including junction capacitance and reverse recovery.
-- TL074 and NE5532: LTspice level-2 macromodel with datasheet gain-bandwidth, slew rate, output headroom and output current limit (TL074 26 mA, NE5532 38 mA).
+- TL074, NE5532, OPA2134 and NJM4556A: LTspice level-2 macromodel with datasheet gain-bandwidth, slew rate, output headroom and output current limit (TL074 26 mA, NE5532 38 mA, OPA2134 40 mA, NJM4556A 70 mA).
+- J112: square-law JFET model at the two data-sheet corners (Vgs(off) −1 V and −5 V), both at the maximum R\_DS(on) of 50 Ω. BZX79-B6V2 and BAT85: generic diode models.
+- LM317: the LTspice LT317A model. The DC/DC converter is an ideal 15 V source with 100 mV p-p ripple at 300 kHz.
 - CD4013 half: behavioural D flip-flop at 12 V with 300 Ω output resistance.
 
 ### Results
@@ -483,8 +617,12 @@ The whole instrument was simulated in LTspice: all 150 crosspoints, 65 choppers,
 | Divider chain from the Pico 2 C8 | exact to 0.0002 cent, 50 % duty, 0.26 V low under load |
 | Any-key detector | Pico input 0 / 3.18 V; 2.0 ms after the first key, 13 ms after the last release; legato holds |
 | Percussion (full instrument) | 2⅔′ tone −1.2 dB at the attack, −14 dB 150 ms later; legato notes get no new attack; DAC 7.8 V, ripple 0.8 mV |
-| Overdrive (JFET) | DRIVE 0 clean; DRIVE 1: single note 2.4 % THD (H2 −32.5 dBc), full chord 21 % with 6.6 dB compression |
+| Overdrive (JFET, Appendix F; not in the signal path since revision 4) | DRIVE 0 clean; DRIVE 1: single note 2.4 % THD (H2 −32.5 dBc), full chord 21 % with 6.6 dB compression |
 | Master summer and output | 0.00 dB per input; high-pass 15.8 Hz |
+| Waveform buffer + MIX pot (TB10) | ×3.81 at the pot end; a three-note chord at full registration gives 4.9 V p-p |
+| Output board levels (TB10) | line 0.46 V rms nominal, 1.95 V rms maximum; headphones 32 Ω 0.35 V rms nominal, 65 mA peak maximum; THD ≤ 0.0013 % |
+| Mute (TB10) | −51.7 dB; power-on pop 194 → 0.5 mV, power-off pop 425 → 19 mV; releases 1.03 s after power-on, engages when +12 V has sagged to 9.1 V |
+| +12 V supply (TB12) | ≥ 58 dB rejection of the DC/DC output, 0.6 mV p-p residual of 100 mV p-p at 300 kHz; 26 mV dip for a 200 mA step |
 
 The realtime plugdata model, generated from the same values, reproduces these results (`sim/results/plugdata_vs_ltspice.md`).
 
@@ -493,8 +631,11 @@ The realtime plugdata model, generated from the same values, reproduces these re
 - [ ] Pico 2 firmware, CD40109B level shifters and the +5 V supply (the simulation assumes ideal 0/12 V squares at the quantized frequencies, and models the percussion PWM and the vibrato delay as firmware behaviour)
 - [ ] Op-amp behaviour beyond the macromodels (vendor models, temperature)
 - [ ] Crosstalk of the 12 V raw squares on the backplane into V\_REF and the card outputs (depends on the layout)
+- [ ] Power board: adapter, inlet, fuse, reverse-polarity MOSFET, DC/DC converter (check the DKE15B-15 data sheet: input range, ripple, minimum load) and the LM337 rail
+- [ ] Output board in the full-instrument run (so far only block testbenches with the real V\_REF generator and master summer); noise of the whole output chain
+- [ ] Interface J4 to the speaker amplifier (mute level adapter); speaker amplifier and cabinet
 
-## 11. Appendix: background and rejected alternatives
+## 13. Appendix: background and rejected alternatives
 
 This appendix keeps the discussion that led to the design. Nothing here is needed to build the organ.
 
@@ -548,6 +689,30 @@ Other footages: multiply the frequencies by 8 / footage. The resonance frequenci
 | Original Raspberry Pi Pico (RP2040) as TOS | only 8 PIO state machines for 12 notes |
 | CPLD dividers with a variable master clock (Si5351 or VCO) | authentic one-knob tuning and analog vibrato, but more parts and fixed tuning; the Pico 2 was chosen |
 
+### F. JFET overdrive stage (revision 3b; removed from the signal path in revision 4)
+
+Revision 4 feeds the master outputs straight to the waveform buffers and the MIX pot; audio effects are to be built as Eurorack-level modules between the MIX pot and the output board. The overdrive below was designed and simulated for the master output level (0.1 V single note … 1 V full chord). As an effect module at the waveform level it needs its input attenuator scaled by 1 / 3.8 and its output scaled back by 3.8. It was a "tube" preamp emulation after each master output (square and sine): two J201 JFET common-source stages. A JFET has a square-law transfer curve like a triode. It therefore distorts mainly into the 2nd harmonic and compresses gradually instead of clipping; the stronger 3rd harmonic appears only when chords drive it hard.
+
+- Input buffer: TL074 follower (dry signal).
+- JFET stage (2× in series): J201, 15 kΩ from +12 V to the drain, 220 Ω plus 820 Ω ∥ 22 µF in the source (I\_D ≈ 0.33 mA, drain at about 6.7 V, gain about 13). 1 µF / 1 MΩ coupling to the gate. Each stage gets a trimmer in the source to set the drain to 6.5–7 V, because J201s vary.
+- DRIVE is a dual-gang potentiometer:
+  - gang 1 sets the level into the JFETs: 0.08 · 10^(−0.5 · (1 − DRIVE)), i.e. −10 … 0 dB (an attenuator 100 kΩ … 8 kΩ before the first gate);
+  - gang 2 crossfades from the dry signal (DRIVE 0) to the JFET path (DRIVE 1), linear.
+- The JFET path is scaled back by 1/(0.08 · 172) (divider plus TL074 follower), so that a single note keeps its level at full DRIVE.
+- Cabinet: 2nd-order Sallen-Key Butterworth low-pass at 3.5 kHz (10 kΩ, 10 kΩ, 6.8 nF, 3.3 nF, TL074 follower) for the sum.
+- One TL074 per stage (buffer, JFET-path follower, crossfade buffer, cabinet filter).
+- DRIVE 0 is the dry signal only, so it is clean and the JFETs add no noise.
+- Simulated (1 kHz sine, settled):
+
+  | Setting | Gain | H2 | H3 | THD |
+  | --- | --- | --- | --- | --- |
+  | DRIVE 0, 1 V peak | 0.0 dB | – | – | 0 % |
+  | DRIVE 1, single note (0.1 V) | −0.1 dB | −32.5 dBc | −64 dBc | 2.4 % |
+  | DRIVE 1, medium (0.3 V) | −0.3 dB | −22.4 dBc | −45 dBc | 7.6 % |
+  | DRIVE 1, full chord (1 V) | −6.6 dB (compression) | −23 dBc | −14 dBc | 21 % |
+
+  The first diode-clipping version (revision 3) reached 15–20 % THD with a dominant 3rd harmonic already on single notes, which sounded harsh.
+
 ### Sources
 
 - [US3748944A – Integrated circuit synthesis and bright wave organ system](https://patents.google.com/patent/US3748944A/enExample)
@@ -558,7 +723,7 @@ Other footages: multiply the frequencies by 8 / footage. The resonance frequenci
 - [Wersi Galaxy service manual](https://www.manualslib.com/manual/1525760/Wersi-Galaxy.html?page=14)
 - [Hammond organ technical information](https://www.b3world.com/hammond-technical-information-03.html)
 
-## 12. Revisions
+## 14. Revisions
 
 | Rev. | Change | Reason (verified in `sim/`) |
 | --- | --- | --- |
@@ -572,3 +737,6 @@ Other footages: multiply the frequencies by 8 / footage. The resonance frequenci
 | 3 – R8 | Delayed vibrato (300 ms after the first key, 200 ms fade-in, switch) in the Pico 2 firmware | Feature request; uses the same detector |
 | 3 – R9 | Overdrive stage with cabinet low-pass after each master output, DRIVE fader | Feature request (B3 preamp/cabinet character) |
 | 3b – R9b | Overdrive stage replaced: two J201 JFET stages (triode-like square law), dual-gang DRIVE (input level + dry/wet crossfade), 3.5 kHz 2nd-order cabinet | The diode clipper sounded too harsh |
+| 4 – R10 | Overdrive removed from the signal path (Appendix F). Waveform buffers (×4) bring square and sine to 5 V p-p; MIX pot; separate output board with input jack at waveform level | Design decision: first version without audio effects; later effects as Eurorack-level modules between the MIX pot and the output board |
+| 4 – R11 | Output board: line output (impedance-balanced TRS), headphone amplifier (NJM4556A), RC-delay J112 mute with power-fail detector, prepared speaker header | Feature request. Simulation: the input divider moved before the first op-amp (10.5 V peaks clipped an NE5532 follower); 1 µF instead of 10 µF input coupling (still settling when the mute released); power-fail detector (mute engaged only at ±3 V); slow/fast gate drive (gate edge injected a 0.12 V spike); OPA2134 line buffer |
+| 4 – R12 | Power supply: one 24 V Class II adapter, isolated DC/DC (±15 V) and LM317 / LM337 post-regulators, Eurorack power headers; 24 V rail reserved for the later speaker amplifier | Feature request: one plug, no mains inside the chassis |

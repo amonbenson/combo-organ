@@ -249,3 +249,93 @@ CC1N C1N OUT 6.8n
 CC2P CP 0 3.3n
 X3 CP OUT VP VN OUT TL07X
 .ends OVERDRIVE
+
+* =====================================================================
+* Revision 4: waveform buffers, mix pot, output board
+* =====================================================================
+
+* ---------------------------------------------------------------------
+* Waveform buffer (master card, 2x: square and sine). Follows the
+* 1u/10k master output high-pass. Non-inverting gain 1 + 30k/10k = 4:
+* a three-note chord at full registration (1.3 V p-p at the master
+* output) becomes 5 V p-p. 470 ohm series output (Eurorack style).
+* ---------------------------------------------------------------------
+.subckt WAVE_BUF IN OUT VP VN
+X1 IN FB VP VN BO TL07X
+RF BO FB 30k
+RG FB 0 10k
+RO BO OUT 470
+.ends WAVE_BUF
+
+* ---------------------------------------------------------------------
+* MIX potentiometer (panel), 10k linear. POS 0 = square, 1 = sine.
+* ---------------------------------------------------------------------
+.subckt MIX_POT SQ SIN W params: POS=0.5
+R1 SQ W {10k*POS+1m}
+R2 W SIN {10k*(1-POS)+1m}
+.ends MIX_POT
+
+* ---------------------------------------------------------------------
+* Output board (own PCB, Eurorack power header, 3.5 mm input jack).
+* IN: 5 V p-p nominal, up to +/-10.5 V. Input: 1u film coupling, then
+* the 75k / 27k divider (x0.265, 102k input impedance) to node X. J112 mute
+* shunt at X. U1A (OPA2134) follower -> 100 ohm -> LINE (impedance-balanced TRS tip).
+* U1A also drives VOLUME (10k log) -> NJM4556A x1.51 per side -> 33 ohm
+* -> headphone L / R (mono on both sides). U1B buffers the volume wiper
+* for the later speaker amplifier (SPK).
+* Mute: TL072 comparator. Reference: 6.2 V zener (4.7k from +12 V), 10k
+* to the + input, 1Meg hysteresis from the output. - input = node T:
+* RC delay 2.2Meg / 4.7Meg / 470n from +12 V (tau 0.7 s, crosses 6.2 V after
+* about 1 s), and a 1N4148 from T to S = 0.545 x V+ (10k / 12k divider),
+* which holds T at 7.1 V and drags it down as soon as +12 V falls below
+* about 10.5 V static (power-fail) and empties the delay capacitor at power-off.
+* Gate drive, asymmetric: unmute slowly, mute fast. Comparator low
+* (-10.5 V): 1N4148 + 100k pull the gate to -9 V with 100n on the gate
+* (tau 9 ms), so the gate edge does not inject a click. Comparator high:
+* a second 1N4148 + 4.7k pull the gate up within about 1 ms; a BAT85
+* clamps it at +0.3 V. Gate high = JFET on = X shorted = muted. Unpowered,
+* 1Meg holds the gate at 0 V: muted.
+* Params: VOL 0..1 (pot position as gain), MUTEEN 1/0 (fit / omit the
+* JFET), FORCEMUTE 1 (testbench: gate tied to 0 V); JFET corner via
+* the global params JVTO / JBETA.
+* ---------------------------------------------------------------------
+.subckt OUTPUT_BOARD IN LINE HPL HPR SPK VP VN params: VOL=1 MUTEEN=1 FORCEMUTE=0
+CIN IN A 1u
+RD1 A X 75k
+RD2 X 0 27k
+RJ X XD {if(MUTEEN,1m,1G)}
+JM XD G 0 JMUTE
+XU1A X LB VP VN LB OPA2134
+RLO LB LINE 100
+RV1 LB W {10k*(1-VOL)+1m}
+RV2 W 0 {10k*VOL+1m}
+XU1B W SPK VP VN SPK OPA2134
+XU3A W HFL VP VN HOL NJM4556
+RFL HOL HFL 5.1k
+RGL HFL 0 10k
+ROL HOL HPL 33
+XU3B W HFR VP VN HOR NJM4556
+RFR HOR HFR 5.1k
+RGR HFR 0 10k
+ROR HOR HPR 33
+* power-on mute delay and power-fail detector
+RT1 VP T 2.2Meg
+RT2 T 0 4.7Meg
+CT T 0 470n
+RS1 VP S 10k
+RS2 S 0 12k
+DT T S 1N4148
+RZ VP Z 4.7k
+DZ 0 Z BZX6V2
+RH Z TH 10k
+RHY CO TH 1Meg
+XU2A TH T VP VN CO TL07X
+DG P CO 1N4148
+RGP P G 100k
+DGM CO Q 1N4148
+RGQ Q G 4.7k
+DGC G 0 BAT85
+CG G 0 100n
+RGG G 0 1Meg
+RFM G 0 {if(FORCEMUTE,1,1G)}
+.ends OUTPUT_BOARD

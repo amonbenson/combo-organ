@@ -1,0 +1,20 @@
+* TB12b - +12 V rail: start-up, load step and DC/DC ripple (revision 4).
+* DC/DC output: 15 V, soft-start 20 ms, plus 100 mV p-p ripple at 300 kHz.
+* Load 100 mA, step to 300 mA at 200 ms and back at 220 ms (1 us edges).
+.include ../lib/organ_models.lib
+.lib LT317A.sub
+VIN D0 0 PWL(0 0 20m 15)
+VR DCDC D0 SINE(0 50m 300k)
+L1 DCDC N1 10u Rser=0.1
+C1 N1 0 47u Rser=0.3
+C1B N1 0 100n
+XU1 ADJ OUT N1 LT317A
+R1 OUT ADJ 243
+R2 ADJ 0 2.10k
+CADJ ADJ 0 10u Rser=0.1
+CO OUT 0 10u Rser=0.1
+COB OUT 0 100n
+ILOAD OUT 0 PWL(0 0.1 200m 0.1 200.001m 0.3 220m 0.3 220.001m 0.1)
+.tran 0 240m 0 0.1u
+.save V(OUT) V(N1) V(DCDC) I(L1)
+.end
