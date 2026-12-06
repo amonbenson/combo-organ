@@ -1,0 +1,49 @@
+{
+  "meta": {
+    "filename": "organ.kicad_pro",
+    "version": 3
+  },
+  "sheets": [
+    [
+      "d1815f90-a194-5f1e-a35c-3f210bd63ad4",
+      "Root"
+    ],
+    [
+      "3b238ad2-16a2-523d-a338-1ab77c9af79a",
+      "Power and V_REF"
+    ],
+    [
+      "d3138749-e06d-5ad8-8c7a-15bc2daae341",
+      "Tone generator"
+    ],
+    [
+      "f3eef3e6-1b19-55ec-a15d-3f4df9b51a54",
+      "Drawbar 8'"
+    ],
+    [
+      "b9408d66-9e62-56c3-82be-60168754065c",
+      "Drawbar 4'"
+    ],
+    [
+      "faaf808d-8837-5597-b1fb-43c3defb4c6a",
+      "Key C4"
+    ],
+    [
+      "b14d2f39-6d2f-5cca-9d52-315ca2d07df6",
+      "Key C5"
+    ],
+    [
+      "13ebc4ba-0e57-5c37-a2b7-2ec6332761d2",
+      "Crosspoints and mixer"
+    ],
+    [
+      "cc399997-694a-5a8f-8a5e-6e8f540f23c8",
+      "Master output"
+    ],
+    [
+      "48370c34-96f9-5c19-8c38-35d248913933",
+      "Dummy loads"
+    ]
+  ],
+  "text_variables": {}
+}

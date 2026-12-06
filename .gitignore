@@ -23,3 +23,10 @@ sim/ltspice/**/*.seg*.cir
 sim/ltspice/run_sims.log
 sim/ltspice/tb/render/
 sim/ltspice/**/*.fingerprint
+# KiCad local files
+*.kicad_prl
+*-backups/
+fp-info-cache
+*.lck
+\#auto_saved_files#
+hardware/kicad/**/erc.rpt

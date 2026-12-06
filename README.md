@@ -67,8 +67,7 @@ sim/
   results/                 verification reports, figures and audio samples (WAV)
   falstad/                 earlier small-scale CircuitJS test circuit
 hardware/
-  schematics/              (future) KiCad schematics
-  pcb/                     (future) PCB layouts
+  kicad/organ/             KiCad 10 project: breadboard prototype schematic, to grow into the full organ
 ```
 
 See [sim/README.md](sim/README.md) for the simulation approach, results, and the design
