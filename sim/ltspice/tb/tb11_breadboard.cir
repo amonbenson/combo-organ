@@ -1,0 +1,186 @@
+* TB11 - Breadboard prototype: 2 keys, 2 drawbars, with dummy loads
+* ---------------------------------------------------------------------
+* Keys C4 and C5, drawbars 8' and 4' (both full). Tones C4, C5, C6.
+* Tone C5 is shared: key C4 at 4' and key C5 at 8'.
+* Raw squares: Pico GPIO (0/3.3 V, 50 ohm, octaves in phase like the
+* dividers) -> TL074 comparator (threshold 1.65 V) -> 4.7k -> SQ, with a
+* 1N4148 clamp GND -> SQ. Replaces CD40109 + CD4013 for the prototype.
+* One mixer for all tones, master square summer (4.7k feedback) + HPF.
+*
+* Dummy loads for the parts not built (switched per CASE):
+*   BUSD  820R from each drawbar bus to GND   (23 released crosspoints)
+*   KEYD  6.2k + 1N4148 from +12 V to each key line (4 released crosspoints
+*         on the missing drawbars)
+*   TONED 16k + 1N4148 from the 8' bus to tone node C5 (3 more pressed
+*         crosspoints on that tone)
+*   MIXD  two dummy tones (C5 in phase, G5), each 2.7k + 1N4148 from the
+*         8' bus (~18 crosspoints each) with a chopper; shifter uses 1.5k
+*   N6    card output into the summer 6x (identical cards in phase)
+*   BUF   drawbar buffer: 0 = one TL074 section, 1 = 4 TL074 sections in
+*         parallel (47R each), 2 = NE5532 (design)
+*
+* CASE  BUF BUSD KEYD TONED MIXD N6
+*  0     0   0    0    0     0    0   bare prototype
+*  1     0   1    1    0     0    0   released-key load, one TL074
+*  2     1   1    1    0     0    0   released-key load, 4x TL074
+*  3     2   1    1    0     0    0   released-key load, NE5532
+*  4     1   1    1    1     1    1   full stress, 4x TL074
+*  5     2   1    1    1     1    1   full stress, NE5532
+*  6     2   1    1    1     1    0   mixer stress only (one card into the summer)
+*  7     2   1    1    0     0    1   real crosspoints only, card into the summer 6x
+*
+* Timeline: all released 0-20 ms; key C4 down at 20 ms; key C5 down at
+* 30 ms; both up at 70 ms; end 90 ms.
+* ---------------------------------------------------------------------
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.param CASE=0
+.param BUF={if(CASE<=1,0,if(CASE==2,1,if(CASE==4,1,2)))}
+.param BUSD={if(CASE>=1,1,0)}
+.param KEYD={if(CASE>=1,1,0)}
+.param TONED={if(CASE>=4&CASE<=6,1,0)}
+.param MIXD={if(CASE>=4&CASE<=6,1,0)}
+.param N6={if(CASE==4|CASE==5|CASE==7,1,0)}
+.param ON=1m OFF=1T
+
+VP VP 0 12
+VN VN 0 -12
+V33 V33 0 3.3
+XVR VREF VP VN VREF_GEN
+
+* --- Level shifters (Pico -> raw square) ------------------------------
+.subckt LSHIFT GPIO SQ VTH VP VN params: RS=4.7k
+X1 GPIO VTH VP VN O TL07X
+RS O SQ {RS}
+DCL 0 SQ 1N4148
+.ends LSHIFT
+RTH1 V33 VTH 10k
+RTH2 VTH 0 10k
+
+.func half(f) {0.5/f-5n}
+VG1 G1i 0 PULSE(0 3.3 0 5n 5n {half(261.626)} {1/261.626})
+VG2 G2i 0 PULSE(0 3.3 0 5n 5n {half(523.251)} {1/523.251})
+VG3 G3i 0 PULSE(0 3.3 0 5n 5n {half(1046.50)} {1/1046.50})
+VG4 G4i 0 PULSE(0 3.3 0 5n 5n {half(523.251)} {1/523.251})
+VG5 G5i 0 PULSE(0 3.3 0 5n 5n {half(783.991)} {1/783.991})
+RG1 G1i G1 50
+RG2 G2i G2 50
+RG3 G3i G3 50
+RG4 G4i G4 50
+RG5 G5i G5 50
+XLS1 G1 SQC4 VTH VP VN LSHIFT
+XLS2 G2 SQC5 VTH VP VN LSHIFT
+XLS3 G3 SQC6 VTH VP VN LSHIFT
+XLS4 G4 SQD1 VTH VP VN LSHIFT RS=1.5k
+XLS5 G5 SQD2 VTH VP VN LSHIFT RS=1.5k
+
+* --- Drawbars (both full) with selectable buffer -----------------------
+.subckt DBAR DB VP VN params: BUF=0
+R1 VP T 2.4k
+RT T W 1m
+RB W B 10k
+R2 B 0 2.4k
+* one TL074 section
+XA W OA VP VN OA TL07X
+RA OA DB {if(BUF==0,1m,1T)}
+* four TL074 sections in parallel, 47R each
+XP1 W P1 VP VN P1 TL07X
+XP2 W P2 VP VN P2 TL07X
+XP3 W P3 VP VN P3 TL07X
+XP4 W P4 VP VN P4 TL07X
+RP1 P1 DB {if(BUF==1,47,1T)}
+RP2 P2 DB {if(BUF==1,47,1T)}
+RP3 P3 DB {if(BUF==1,47,1T)}
+RP4 P4 DB {if(BUF==1,47,1T)}
+* NE5532 (design)
+XN W ON VP VN ON NE5532
+RN ON DB {if(BUF==2,1m,1T)}
+.ends DBAR
+XD8 DB8i VP VN DBAR BUF={BUF}
+XD4 DB4i VP VN DBAR BUF={BUF}
+* zero-volt sources to measure the bus currents
+VI8 DB8i DB8 0
+VI4 DB4i DB4 0
+
+* --- Keys --------------------------------------------------------------
+VK1 GK1 0 PWL(0 0 20m 0 20.01m 1 70m 1 70.01m 0)
+VK2 GK2 0 PWL(0 0 30m 0 30.01m 1 70m 1 70.01m 0)
+XK1 GK1 KC4i VP VN KEY_BUFFER
+XK2 GK2 KC5i VP VN KEY_BUFFER
+VIK1 KC4i KC4 0
+VIK2 KC5i KC5 0
+
+* --- Crosspoints (real) ------------------------------------------------
+XC1 DB8 KC4 LC4 CROSSPOINT
+XC2 DB4 KC4 LC5 CROSSPOINT
+XC3 DB8 KC5 LC5 CROSSPOINT
+XC4 DB4 KC5 LC6 CROSSPOINT
+
+* --- Choppers + mixer --------------------------------------------------
+XH1 LC4 SQC4 MIX CHOPPER CL=220p
+XH2 LC5 SQC5 MIX CHOPPER CL=220p
+XH3 LC6 SQC6 MIX CHOPPER CL=220p
+XMX MIX VREF MOUT VP VN MIXER
+
+* --- Dummy loads -------------------------------------------------------
+* drawbar buses: 23 released crosspoints each
+RDB8 DB8 0 {if(BUSD,820,OFF)}
+RDB4 DB4 0 {if(BUSD,820,OFF)}
+* key lines: 4 released crosspoints on the missing drawbars
+RDK1 VP KD1 {if(KEYD,6.2k,OFF)}
+DDK1 KD1 KC4 1N4148
+RDK2 VP KD2 {if(KEYD,6.2k,OFF)}
+DDK2 KD2 KC5 1N4148
+* tone node C5: 3 more pressed crosspoints. Not keyed (on a breadboard:
+* a jumper), so in cases 4-5 only the both-keys window is meaningful.
+* Keying them from a key line would load that key line with the
+* released-state current of 3 (or 36) crosspoints, which no real key sees.
+RDT DB8 DT {if(TONED,16k,OFF)}
+DDT DT LC5 1N4148
+* mixer: two dummy tones (~18 crosspoints each), not keyed (jumper)
+RDM1 DB8 DM1 {if(MIXD,2.7k,OFF)}
+DDM1 DM1 LD1 1N4148
+RDM2 DB8 DM2 {if(MIXD,2.7k,OFF)}
+DDM2 DM2 LD2 1N4148
+XH4 LD1 SQD1 MIX CHOPPER CL=220p
+XH5 LD2 SQD2 MIX CHOPPER CL=220p
+
+* --- Master square summer: card output 1x or 6x ------------------------
+RS2a MOUT I2 {if(N6,ON,OFF)}
+RS2b VREF I2 {if(N6,OFF,ON)}
+RS3a MOUT I3 {if(N6,ON,OFF)}
+RS3b VREF I3 {if(N6,OFF,ON)}
+RS4a MOUT I4 {if(N6,ON,OFF)}
+RS4b VREF I4 {if(N6,OFF,ON)}
+RS5a MOUT I5 {if(N6,ON,OFF)}
+RS5b VREF I5 {if(N6,OFF,ON)}
+RS6a MOUT I6 {if(N6,ON,OFF)}
+RS6b VREF I6 {if(N6,OFF,ON)}
+XS MOUT I2 I3 I4 I5 I6 VREF MASTER VP VN SUMMER6 RF=4.7k
+
+* --- Measurements ------------------------------------------------------
+.meas TRAN db8_rel   AVG V(DB8)    FROM 10m TO 19.5m
+.meas TRAN db8_both  AVG V(DB8)    FROM 45m TO 69m
+.meas TRAN db4_rel   AVG V(DB4)    FROM 10m TO 19.5m
+.meas TRAN i8_rel    AVG I(VI8)    FROM 10m TO 19.5m
+.meas TRAN i8_both   AVG I(VI8)    FROM 45m TO 69m
+.meas TRAN kc4_rel   AVG V(KC4)    FROM 10m TO 19.5m
+.meas TRAN kc4_on    AVG V(KC4)    FROM 45m TO 69m
+.meas TRAN ik4_rel   AVG I(VIK1)   FROM 10m TO 19.5m
+.meas TRAN sqc5_min  MIN V(SQC5)   FROM 45m TO 69m
+.meas TRAN sqc5_max  MAX V(SQC5)   FROM 45m TO 69m
+.meas TRAN sqd1_min  MIN V(SQD1)   FROM 45m TO 69m
+.meas TRAN lc5_max   MAX V(LC5)    FROM 45m TO 69m
+.meas TRAN mout_idle PP  V(MOUT)   FROM 10m TO 19.5m
+.meas TRAN mout_c4   PP  V(MOUT)   FROM 26m TO 29.5m
+.meas TRAN mout_min  MIN V(MOUT)   FROM 45m TO 69m
+.meas TRAN mout_max  MAX V(MOUT)   FROM 45m TO 69m
+.meas TRAN so_max    MAX V(XS:SO)  FROM 45m TO 69m
+.meas TRAN so_min    MIN V(XS:SO)  FROM 45m TO 69m
+.meas TRAN mas_c4    PP  V(MASTER) FROM 26m TO 29.5m
+.meas TRAN mas_both  PP  V(MASTER) FROM 45m TO 69m
+
+.tran 0 90m 0 2u
+.step param CASE list 0 1 2 3 4 5 6 7
+.save V(DB8) V(DB4) V(KC4) V(KC5) V(SQC5) V(SQD1) V(LC5) V(MOUT) V(XS:SO) V(MASTER) I(VI8) I(VIK1)
+.end
