@@ -4,7 +4,7 @@ pico-tos is Rust firmware for the Raspberry Pi Pico 2 (RP2350) on the master car
 organ. It is the top-octave synthesizer (TOS): twelve PIO state machines generate the notes C8 to
 B8, and a 1 kHz control loop makes them follow the pitch CV, the Pico's only analog input. Tune,
 vibrato, vibrato delay and percussion are analog circuits on the master card (revision 5). A
-second program drives the breadboard prototype. The circuit around it is specified in the design
+second program drives the breadboard prototype, which also builds for a Pico (RP2040). The circuit around it is specified in the design
 document (`docs/`, Section 5), the interface in README.md.
 
 Start at the index, then read only the section it points to.
@@ -33,18 +33,23 @@ Run from firmware/pico-tos/.
 cargo build                                    # lib + every bin for thumbv8m.main-none-eabihf
 cargo run --bin tos                            # flash over probe-rs and stream the defmt log
 cargo run --release --bin tos                  # the image for the organ
+cargo build-rp2040                             # breadboard + pitch_cv_monitor for a Pico (RP2040)
+cargo run-rp2040 --release --bin breadboard    # flash a Pico (RP2040)
+cargo clippy-rp2040
 cargo test -p pico-tos-control --target aarch64-apple-darwin   # host tests; use your host triple
 cargo fmt --all
 cargo clippy
 cargo clippy -p pico-tos-control --target aarch64-apple-darwin --tests
 ```
 
-- Target and the probe-rs runner (10 MHz SWD) are set in .cargo/config.toml; dev builds use
-  `opt-level = 1`.
+- Target and the probe-rs runners (10 MHz SWD) are set in .cargo/config.toml; dev builds use
+  `opt-level = 1`. The chip is a Cargo feature, exactly one of `rp2350` (default, target
+  thumbv8m.main-none-eabihf) and `rp2040` (thumbv6m-none-eabi); the `*-rp2040` aliases set
+  both. build.rs copies memory-rp2350.x or memory-rp2040.x to memory.x.
 - Without a debug probe: `elf2uf2-rs` or `picotool` (commented runners in .cargo/config.toml).
 - Formatting is a tool's job: run `cargo fmt`, never hand-format.
-- The linker warns that `.text` is not 8-byte aligned. memory.x is the stock RP2350 layout and
-  gives the same warning in other projects; leave it.
+- The linker warns that `.text` is not 8-byte aligned. The memory layouts are the stock ones
+  and give the same warning in other projects; leave it.
 
 ## 2. Architecture
 
@@ -66,7 +71,10 @@ fixed_pitch      -> board::master_card -> NoteGenerators; NoteTable
 pitch_cv_monitor -> board -> PitchCvInput, LED
 ```
 
-Layering rules: only `board` knows the PCB; `hal` drivers know the RP2350, not the organ;
+RP2040 (Pico, 2 PIO blocks): `tos` and `fixed_pitch` need PIO2, so `master_card` and
+`NoteGenerators` are `#[cfg(feature = "rp2350")]` and those bins have `required-features`.
+
+Layering rules: only `board` knows the PCB; `hal` drivers know the chip, not the organ;
 `pico-tos-control` knows neither; binaries wire them together.
 
 ## 3. Modules
@@ -75,7 +83,8 @@ Layering rules: only `board` knows the PCB; `hal` drivers know the RP2350, not t
 
 The boards' wiring and the only place that knows it; each pin table is its module comment.
 
-- mod.rs (shared): `SYSTEM_CLOCK_FREQUENCY` (150 MHz from the 12 MHz crystal), `chip_config`,
+- mod.rs (shared): `SYSTEM_CLOCK_FREQUENCY` (12 MHz crystal; 150 MHz RP2350, 125 MHz
+  RP2040), `chip_config`,
   `TICK_PERIOD` (1 ms), `ADC_REFERENCE_VOLTAGE`, `PitchCvInput` (GP26) with `read`,
   `pitch_cv_input`, `status_led` (GP25).
 - master_card.rs: `NotePins` (C8 on GP0 to B8 on GP11) and `note_generators` (notes 0-3 on
@@ -142,7 +151,8 @@ synonyms for them.
 1. `src/bin/<name>.rs` with `#![no_std]`, `#![no_main]`, its own `#[embassy_executor::main]` and
    `PICOTOOL_ENTRIES`; build drivers through `pico_tos::board`, name the peripherals
    `peripherals`, use `defmt::unwrap!`.
-2. A `[[bin]]` entry in Cargo.toml (`test = false`, `doctest = false`).
+2. A `[[bin]]` entry in Cargo.toml (`test = false`, `doctest = false`; `required-features =
+   ["rp2350"]` if it needs PIO2 or other RP2350-only parts).
 
 ### Change a pin
 

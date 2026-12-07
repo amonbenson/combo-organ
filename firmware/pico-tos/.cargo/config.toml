@@ -1,12 +1,22 @@
-[target.'cfg(all(target_arch = "arm", target_os = "none"))']
 # 10 MHz SWD roughly halves flashing time over the default clock and is still reliable over
 # jumper wires; 20 MHz saves only another second.
+[target.'thumbv8m.main-none-eabihf']
 runner = "probe-rs run --chip RP235x --speed 10000"
 #runner = "elf2uf2-rs -d"
 #runner = "picotool load -u -v -x -t elf"
 
+# A Pico (RP2040, Cortex-M0+) for the breadboard prototype.
+[target.thumbv6m-none-eabi]
+runner = "probe-rs run --chip RP2040 --speed 10000"
+
 [build]
 target = "thumbv8m.main-none-eabihf"
+
+# The RP2040 variant: `cargo run-rp2040 --release --bin breadboard`.
+[alias]
+build-rp2040 = "build --no-default-features --features rp2040 --target thumbv6m-none-eabi"
+run-rp2040 = "run --no-default-features --features rp2040 --target thumbv6m-none-eabi"
+clippy-rp2040 = "clippy --no-default-features --features rp2040 --target thumbv6m-none-eabi"
 
 [env]
 DEFMT_LOG = "debug"

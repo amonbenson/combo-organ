@@ -5,6 +5,7 @@
 
 use embassy_rp::Peri;
 use embassy_rp::interrupt::typelevel::Binding;
+#[cfg(feature = "rp2350")]
 use embassy_rp::peripherals::{PIO0, PIO1, PIO2};
 use embassy_rp::pio::{
     Common, Config, Direction, Instance, InterruptHandler, LoadedProgram, Pin, Pio, PioPin,
@@ -150,13 +151,16 @@ pub fn block_half_periods(
     core::array::from_fn(|index| half_periods[first_note + index])
 }
 
-/// All twelve note generators: notes 0 to 3 on PIO0, 4 to 7 on PIO1, 8 to 11 on PIO2.
+/// All twelve note generators: notes 0 to 3 on PIO0, 4 to 7 on PIO1, 8 to 11 on PIO2. The
+/// RP2040 has no PIO2, so only the RP2350 has them.
+#[cfg(feature = "rp2350")]
 pub struct NoteGenerators<'d> {
     block_0: NoteGeneratorBlock<'d, PIO0>,
     block_1: NoteGeneratorBlock<'d, PIO1>,
     block_2: NoteGeneratorBlock<'d, PIO2>,
 }
 
+#[cfg(feature = "rp2350")]
 impl<'d> NoteGenerators<'d> {
     pub fn new(
         block_0: NoteGeneratorBlock<'d, PIO0>,

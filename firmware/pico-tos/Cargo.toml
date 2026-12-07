@@ -17,12 +17,14 @@ name = "tos"
 path = "src/bin/tos.rs"
 test = false
 doctest = false
+required-features = ["rp2350"]
 
 [[bin]]
 name = "fixed_pitch"
 path = "src/bin/fixed_pitch.rs"
 test = false
 doctest = false
+required-features = ["rp2350"]
 
 [[bin]]
 name = "pitch_cv_monitor"
@@ -36,11 +38,20 @@ path = "src/bin/breadboard.rs"
 test = false
 doctest = false
 
+# The chip: the organ's Pico 2 (RP2350, the default) or a Pico (RP2040) for the breadboard.
+# Exactly one of them; the RP2040 has only two PIO blocks, so it builds only the breadboard and
+# pitch_cv_monitor programs. `cargo build-rp2040` and `cargo run-rp2040` (.cargo/config.toml)
+# select it together with its target.
+[features]
+default = ["rp2350"]
+rp2350 = ["embassy-rp/rp235xa"]
+rp2040 = ["embassy-rp/rp2040"]
+
 [dependencies]
 pico-tos-control = { path = "control", features = ["defmt"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "defmt"] }
 embassy-time = { version = "0.5.1" }
-embassy-rp = { version = "0.10.0", features = ["defmt", "time-driver", "critical-section-impl", "rp235xa", "binary-info", "unstable-pac"] }
+embassy-rp = { version = "0.10.0", features = ["defmt", "time-driver", "critical-section-impl", "binary-info", "unstable-pac"] }
 cortex-m = "0.7.8"
 cortex-m-rt = "0.7.6"
 defmt = "1.1.1"

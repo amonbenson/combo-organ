@@ -1,4 +1,4 @@
-//! Wiring of the Raspberry Pi Pico 2: which pin every note and signal is on. Every program
+//! Wiring of the Raspberry Pi Pico 2 (or, for the breadboard, a Pico): which pin every note and signal is on. Every program
 //! builds its drivers through here, so this module is the only place that knows the boards.
 //! What the master card and the breadboard prototype share is here; their notes are in
 //! `master_card` and `breadboard`.
@@ -9,6 +9,7 @@
 //! | GP26 | pitch CV (ADC0) from the control block, 0 to 3.3 V, mid scale untuned |
 
 pub mod breadboard;
+#[cfg(feature = "rp2350")]
 pub mod master_card;
 
 use embassy_rp::Peri;
@@ -21,7 +22,11 @@ use embassy_time::Duration;
 use crate::hal::analog_input::AnalogInput;
 
 /// The system clock: the 12 MHz crystal through the PLL. Every note's pitch is locked to it.
+/// Each chip runs at its rated default clock.
+#[cfg(feature = "rp2350")]
 pub const SYSTEM_CLOCK_FREQUENCY: u32 = 150_000_000;
+#[cfg(feature = "rp2040")]
+pub const SYSTEM_CLOCK_FREQUENCY: u32 = 125_000_000;
 
 /// Time between two ticks of the control loop.
 pub const TICK_PERIOD: Duration = Duration::from_millis(1);

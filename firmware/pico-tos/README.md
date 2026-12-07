@@ -50,6 +50,10 @@ outputs the tones themselves at 3.3 V into the TL074 level shifters:
 | GP20 | dummy tone 2 (G5 783.99 Hz) | note generator |
 | GP26 | pitch CV | 10k/10k divider from 3V3 (fixed, untuned) or the control block prototype |
 
+The breadboard program needs only two PIO blocks, so it also runs on a Pico (RP2040, system
+clock 125 MHz instead of 150 MHz): `cargo run-rp2040 --release --bin breadboard`. The organ
+itself needs the Pico 2's third PIO block; `tos` and `fixed_pitch` build for the RP2350 only.
+
 A separate program rather than a feature flag: the breadboard uses other pins, other notes
 and an extra PIO program, and both images stay plain to flash (`cargo run --release --bin
 breadboard`). The octave dividers toggle on every rising edge of the octave above, like a
@@ -69,7 +73,18 @@ cargo run --release --bin tos          # the organ
 ```
 
 ```bash
-cargo run --release --bin breadboard   # the breadboard prototype
+cargo run --release --bin breadboard   # the breadboard prototype on a Pico 2
+```
+
+On a Pico (RP2040) instead, with the `rp2040` feature and the Cortex-M0+ target (aliases in
+`.cargo/config.toml`):
+
+```bash
+rustup target add thumbv6m-none-eabi
+```
+
+```bash
+cargo run-rp2040 --release --bin breadboard
 ```
 
 Host tests of the control logic (replace the target with your host triple):
@@ -81,6 +96,8 @@ cargo test -p pico-tos-control --target aarch64-apple-darwin
 ## Status
 
 Builds, and the control logic passes its host tests; the computed half periods match the
-design document's frequency plan exactly. Not yet run on hardware. The plugdata model
+design document's frequency plan exactly. `breadboard` runs on a Pico (RP2040) and logs the
+expected half periods; the outputs are not yet checked on a scope. The organ firmware has not
+yet run on hardware. The plugdata model
 (`sim/plugdata/pico_fw.pd`) still models the revision-3 firmware (digital vibrato and
 percussion).
