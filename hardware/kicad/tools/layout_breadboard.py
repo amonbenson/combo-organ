@@ -624,20 +624,22 @@ def sine_path(library):
     s.wire(r1206.pin(2), u(81, 21), u(81, 26))
     s.wire(u7c.pin(10), u(73, 27), u(73, 29))
     s.glabel("VREF", u(73, 29), 270)
-    c1205 = capacitor("C1205", "1u film", u(84.5, 26), 90)
+    c1205 = capacitor("C1205", "1u film", u(83.5, 26), 90)
     s.wire(u7c.pin(8), u(81, 26), c1205.pin(1))
-    r1207 = resistor("R1207", "10k", u(88, 29.5), side="left")
-    s.wire(c1205.pin(2), u(88, 26), r1207.pin(1))
-    s.power("GND", r1207.pin(2))
-    s.label("MASTER_SIN", u(88, 26), 90)
-    u7d = opamp(4, u(95, 27))
-    s.wire(u(88, 26), u7d.pin(12))
-    r1208 = resistor("R1208", "10k", u(91, 34.5), side="left")
-    r1209 = resistor("R1209", "30k", u(95.5, 31), 90)
-    s.wire(u7d.pin(13), u(91, 28), u(91, 31), r1208.pin(1))
-    s.wire(u(91, 31), r1209.pin(1))
-    s.wire(r1209.pin(2), u(100, 31), u(100, 27))
-    s.power("GND", r1208.pin(2))
+    # inverting buffer, gain -39k / 10k: the sine leaves with the opposite polarity to the
+    # square, so the fundamentals add instead of cancelling in the middle of the MIX pot.
+    # R1207 is both the input resistor and the R of the 1u high-pass (virtual ground).
+    s.wire(c1205.pin(2), u(88, 26))
+    s.label("MASTER_SIN", u(86, 26), 90)
+    r1207 = resistor("R1207", "10k", u(89.5, 26), 90)
+    s.wire(u(88, 26), r1207.pin(1))
+    u7d = opamp(4, u(96, 27), "x")
+    s.wire(r1207.pin(2), u(92, 26), u7d.pin(13))
+    r1209 = resistor("R1209", "39k", u(96.5, 22), 90)
+    s.wire(u(92, 26), u(92, 22), r1209.pin(1))
+    s.wire(r1209.pin(2), u(100, 22), u(100, 27))
+    s.wire(u7d.pin(12), u(92, 28), u(92, 30))
+    s.power("GND", u(92, 30))
     r1210 = resistor("R1210", "470", u(103.5, 27), 90)
     s.wire(u7d.pin(14), u(100, 27), r1210.pin(1))
     s.wire(r1210.pin(2), u(107, 27), u(110, 27))
@@ -666,9 +668,9 @@ def sine_path(library):
            "the cutoff; C6, the 4' of key C5, is suppressed by about 34 dB, so test the sine with the\n"
            "8' drawbar). In the organ every octave card has its own filter (design document, Section 8).\n"
            "Sine summer: inverting at V_REF, 10k in, 4.7k feedback, like the square summer, so both\n"
-           "master outputs have the same polarity. 1u / 10k high-pass, waveform buffer x4, 470 ohm.\n"
-           "The filter shifts each tone's phase by a different amount (C4 about 90 deg, C5 about 120 deg\n"
-           "against the square), so the MIX pot's middle position is quieter than either end.\n"
+           "summers have the same polarity. 1u high-pass into the inverting waveform buffer (x-3.9,\n"
+           "470 ohm): the filter lags each fundamental by 90..210 deg against the square, so the\n"
+           "inverted sine keeps the MIX pot's middle position within 3 dB of either end.\n"
            "Use 1 % resistors and 2 % film or C0G capacitors: stage 1 has Q = 3.56.\n"
            "SINE OUT: waveform level, for the scope.", u(34, 44))
     return s

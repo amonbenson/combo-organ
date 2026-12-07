@@ -1,0 +1,33 @@
+* TB14 - MIX pot: level of a tone's fundamental across the pot, with the
+* sine waveform buffer non-inverting (revision 4, WMIXN) and inverting
+* (revision 5, WMIX).
+* Source = card square output (mixer output, AC 1 V about V_REF). Square
+* path: master summer + 1u/10k high-pass + waveform buffer x4. Sine path:
+* octave card 4 sine filter (fc 519 Hz, tones C4..B4) + sine summer +
+* high-pass + sine waveform buffer. Step POS: 0 square end, 0.5 middle,
+* 1 sine end. Each pot feeds the line-out input stage (~102k).
+.include ../lib/organ_models.lib
+.include ../lib/organ_blocks.lib
+.step param POS list 0 0.5 1
+VP VP 0 12
+VN VN 0 -12
+VR VREF 0 2.45
+V1 MOUT VREF DC 0 AC 1
+XS MOUT VREF VREF VREF VREF VREF VREF MASTER VP VN SUMMER6 RF=4.7k
+XF MOUT SIN VP VN SINE_FILTER R1=28k C11=82n C21=1.5n R2=32.4k C12=27n C22=12n
+* revision 5: inverting sine buffer (R1207 is the high-pass R)
+XSN SIN VREF VREF VREF VREF VREF VREF MSINE VP VN SUMMER6 RF=4.7k RL=1T
+XWQ MASTER WSQ VP VN WAVE_BUF
+XWN MSINE WSIN VP VN WAVE_BUF_INV
+XMP WSQ WSIN WMIX MIX_POT POS={POS}
+RL1 WMIX 0 102k
+* revision 4: non-inverting sine buffer, separate copy of the whole path
+XSO MOUT VREF VREF VREF VREF VREF VREF MASTERO VP VN SUMMER6 RF=4.7k
+XSNO SIN VREF VREF VREF VREF VREF VREF MSINEO VP VN SUMMER6 RF=4.7k
+XWQO MASTERO WSQO VP VN WAVE_BUF
+XWNO MSINEO WSINO VP VN WAVE_BUF
+XMPO WSQO WSINO WMIXN MIX_POT POS={POS}
+RL2 WMIXN 0 102k
+.ac dec 200 100 2k
+.save V(WMIX) V(WMIXN)
+.end

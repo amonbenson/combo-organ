@@ -353,6 +353,30 @@ def tb10():
           abs(res[1][4] - res[0][4]) < 0.01)
 
 
+def tb14():
+    """Revision 5: MIX pot, fundamental of each card-4 tone across the pot, with the sine waveform
+    buffer non-inverting (revision 4) and inverting (revision 5)."""
+    r = raw("tb14_mix_pot_ac")
+    f = np.real(r["frequency"])
+    st = r.steps()          # POS 0 (square end), 0.5, 1 (sine end)
+    def g(s, n, fq):
+        return float(np.interp(fq, f[s], 20 * np.log10(abs(r[n][s]))))
+    tones = [261.63 * 2 ** (k / 12) for k in range(13)]          # C4 .. B4 (card 4) and C5
+    res = {}
+    for n in ("V(wmixn)", "V(wmix)"):
+        mid = [g(st[1], n, fq) - g(st[0], n, fq) for fq in tones]
+        sine = [g(st[2], n, fq) - g(st[0], n, fq) for fq in tones]
+        res[n] = (mid, sine)
+    mo, mn = res["V(wmixn)"][0], res["V(wmix)"][0]
+    check("TB14", "MIX middle vs square end, fundamental C4 / F4 / A4 / B4 / C5: sine buffer non-inverting (rev. 4)",
+          " / ".join(f"{mo[k]:+.1f}" for k in (0, 5, 9, 11, 12)) + f" dB, worst {min(mo):+.1f} dB", True)
+    check("TB14", "MIX middle vs square end, fundamental C4 / F4 / A4 / B4 / C5: sine buffer inverting (rev. 5)",
+          " / ".join(f"{mn[k]:+.1f}" for k in (0, 5, 9, 11, 12)) + f" dB, worst {min(mn):+.1f} dB", min(mn) > -3.5)
+    se = res["V(wmix)"][1]
+    check("TB14", "sine end vs square end, fundamental (C4 .. C5), inverting buffer x-3.9",
+          f"{min(se):+.1f} .. {max(se):+.1f} dB", max(abs(x) for x in se) < 1.5)
+
+
 def tb12():
     """Revision 4: +12 V post-filter (LC) and LM317 after the isolated DC/DC."""
     r = raw("tb12_psu_filter")
@@ -388,8 +412,8 @@ def main():
              "tb04_drawbar_vref", "tb05_sine_filter_ac", "tb05b_sine_filter_mc", "tb06_divider_chain",
              "tb07_master_summer", "tb08_anykey_percussion", "tb09_overdrive",
              "tb10_output_ac", "tb10b_output_thd", "tb10c_output_mute", "tb12_psu_filter", "tb12b_psu_step",
-             "tb13_vibrato_pitch_cv"]
-    checks = (tb01, tb02, tb03, tb04, tb05, tb06, tb07, tb08, tb09, tb10, tb12, tb13)
+             "tb13_vibrato_pitch_cv", "tb14_mix_pot_ac"]
+    checks = (tb01, tb02, tb03, tb04, tb05, tb06, tb07, tb08, tb09, tb10, tb12, tb13, tb14)
     selected = a.only.split(",") if a.only else None
     if selected:
         names = [n for n in names if n.split("_")[0] in selected]

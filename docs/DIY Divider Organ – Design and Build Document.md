@@ -67,7 +67,7 @@ Each concept has exactly one term in this document. Pitches use scientific pitch
 | pitch CV | N | 0–3.3 V at the Pico's ADC input: tune pot plus the delayed vibrato. Pitch = (N / 3.3 V − 0.5) · 150 cent. |
 | percussion | P | Decaying voltage that lifts the 2⅔′ drawbar bus when the first key goes down after all keys were up (single trigger). |
 | vibrato delay | – | The vibrato fades in about 0.3–0.5 s after the first key goes down (VIB DELAY switch). |
-| waveform buffer | – | Gain-4 stage after each master output on the master card. Brings the square and the sine to the waveform level. |
+| waveform buffer | – | Stage after each master output on the master card: gain +4 for the square, −3.9 (inverting) for the sine. Brings both to the waveform level. |
 | waveform level | – | 5 V p-p nominal (a three-note chord at full registration), at most ±10.5 V. Compatible with Eurorack audio inputs. |
 | MIX pot | – | Panel potentiometer that blends the square (one end) and the sine (other end) waveform signals. |
 | output board | – | Separate PCB with the line output, the headphone amplifier and the mute. Input: one 3.5 mm jack at waveform level; power: Eurorack header. Not on the backplane. |
@@ -251,13 +251,15 @@ One TL074 and one 2N3904 replace the percussion DAC, the summing amplifier of th
 
 The two master outputs are brought to a level that Eurorack modules accept, so that filters, overdrive or chorus circuits designed for Eurorack can later be inserted between the MIX pot and the output board without level adaptation.
 
-- Waveform buffer: one TL074 section per output, non-inverting, gain 1 + 30 kΩ / 10 kΩ = 4, directly after the 1 µF / 10 kΩ high-pass of the master output, 470 Ω in series at the output. One TL074 serves both (two sections spare).
+- Waveform buffer: one TL074 section per output, directly after the 1 µF high-pass of the master output, 470 Ω in series at the output. One TL074 serves both (two sections spare).
+  - Square: non-inverting, gain 1 + 30 kΩ / 10 kΩ = 4; the 10 kΩ of the high-pass goes to GND.
+  - Sine: inverting, gain −39 kΩ / 10 kΩ = −3.9; the 10 kΩ input resistor to the virtual ground is the R of the high-pass (16 Hz as before). The sine filter lags each fundamental by 90° (lowest tone of a card) to about 210° (highest tone) against the square. With both buffers non-inverting, the fundamentals partly cancel in the middle of the MIX pot (down to −21.6 dB for some tones); with the sine inverted the middle stays within 2.3 dB of either end for every tone (TB14).
 - Waveform level: 5 V p-p nominal. The reference is a three-note chord at full registration: 1.29 V p-p at the master output (simulated, `demo_c_registration`), 4.9 V p-p at the MIX pot. One crosspoint at full drawbar gives 0.36 V p-p.
 - Headroom: the TL074 limits at ±10.5 V (21 V p-p), when about 55 full-drawbar crosspoints are high at the same time. The buffer, not the master summer (85), is now the first stage to clip; a ten-finger chord at full registration reaches the limit only at the moments when almost all its squares are high together. Eurorack audio inputs are designed for 10 V p-p and tolerate ±10–12 V, so the 5 V p-p reference leaves 6 dB in an effect module for chords.
 - Connection: a 3-pin header on the master card (SQUARE, AGND, SINE) and a shielded cable to the MIX pot.
 - MIX pot: 10 kΩ linear. Square at one end, sine at the other, the wiper is the blend. The 470 Ω output resistors limit the crosstalk at the end stops to −27 dB. Source impedance at the wiper at most 2.7 kΩ: −0.2 dB into the 102 kΩ input of the output board.
 - MIX output: the wiper and AGND run on a short shielded cable that ends in a 3.5 mm mono plug and plugs into the input jack of the output board. Effect modules are later inserted by plugging this cable into the first module and patching the last module into the output board with a standard Eurorack patch cable.
-- Simulated (TB10): gain to the MIX pot end ×3.81 (+11.6 dB).
+- Simulated (TB10): gain to the MIX pot end ×3.81 (+11.6 dB). TB14: fundamental at the middle of the MIX pot −0.1 … −2.3 dB against the square end (C4–C5, card 4 filter); sine end within ±0.7 dB of the square end.
 
 Schematic of one complete signal path (one key, one drawbar, one crosspoint, one chopper, mixer):
 
@@ -633,6 +635,7 @@ The whole instrument was simulated in LTspice: all 150 crosspoints, 65 choppers,
 | Overdrive (JFET, Appendix F; not in the signal path since revision 4) | DRIVE 0 clean; DRIVE 1: single note 2.4 % THD (H2 −32.5 dBc), full chord 21 % with 6.6 dB compression |
 | Master summer and output | 0.00 dB per input; high-pass 15.8 Hz |
 | Waveform buffer + MIX pot (TB10) | ×3.81 at the pot end; a three-note chord at full registration gives 4.9 V p-p |
+| MIX pot middle (TB14) | fundamental −0.1 … −2.3 dB against the ends with the inverting sine buffer (non-inverting: down to −21.6 dB) |
 | Output board levels (TB10) | line 0.46 V rms nominal, 1.95 V rms maximum; headphones 32 Ω 0.35 V rms nominal, 65 mA peak maximum; THD ≤ 0.0013 % |
 | Mute (TB10) | −51.7 dB; power-on pop 194 → 0.5 mV, power-off pop 425 → 19 mV; releases 1.03 s after power-on, engages when +12 V has sagged to 9.1 V |
 | +12 V supply (TB12) | ≥ 58 dB rejection of the DC/DC output, 0.6 mV p-p residual of 100 mV p-p at 300 kHz; 26 mV dip for a 200 mA step |
@@ -772,3 +775,4 @@ Revision 4 feeds the master outputs straight to the waveform buffers and the MIX
 | 4 – R12 | Power supply: one 24 V Class II adapter, isolated DC/DC (±15 V) and LM317 / LM337 post-regulators, Eurorack power headers; 24 V rail reserved for the later speaker amplifier | Feature request: one plug, no mains inside the chassis |
 | 5 – R13 | Control block on the master card (one TL074, one NPN): first-key envelope E from the any-key signal, percussion by lifting the bottom of the 2⅔′ drawbar pot, triangle LFO, vibrato delay by an NPN shunt, LFO AC-coupled onto the tune divider as the pitch CV | Fewer parts than the revision-3 DAC and summing amplifier; the Pico 2 needs one analog input. TB08, TB13 |
 | 5 – R14 | Key card: any-key detector output ANYN at ±10.5 V over the backplane, Pico interface removed; Pico 2 firmware follows the pitch CV only (exponential, 150 cent span) | Follows from R13 |
+| 5 – R15 | Sine waveform buffer inverting (10 kΩ / 39 kΩ, ×−3.9) | The middle of the MIX pot was audibly quieter: the sine filter's phase lag made the fundamentals cancel (down to −21.6 dB). Now within 2.3 dB. TB14 |

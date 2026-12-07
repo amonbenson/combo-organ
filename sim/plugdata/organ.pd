@@ -51,13 +51,13 @@
 #X obj 900 420 vsl 22 100 0 1 0 1 empty empty drive 0 -12 0 11 #d8d8d8 #404040 #202020 0 1;
 #X msg 900 540 drive \$1;
 #X obj 900 570 s \$0-in;
-#X text 400 380 output: square / sine mix \, volume. 2.5 V at the jack = 0 dBFS, f 60;
+#X text 400 380 output: square / sine mix (sine inverted \, as by its waveform buffer) \, volume. 2.5 V at the jack = 0 dBFS, f 60;
 #X obj 400 420 vsl 22 100 0 1 0 1 empty empty sine<->sq 0 -12 0 11 #d8d8d8 #404040 #202020 9900 1;
 #X obj 480 420 vsl 22 100 0 1 0 1 empty empty volume 0 -12 0 11 #d8d8d8 #404040 #202020 4950 1;
 #X obj 20 540 *~;
 #X obj 140 540 *~;
 #X obj 400 540 t f f;
-#X obj 460 570 expr 1-\$f1;
+#X obj 460 570 expr \$f1-1;
 #X msg 400 600 \$1 20;
 #X msg 460 600 \$1 20;
 #X obj 400 630 line~;

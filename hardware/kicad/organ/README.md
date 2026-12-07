@@ -89,10 +89,12 @@ supplies.
   GND (impedance-balanced; works with TRS and TS cables). There is no J112 mute on the
   breadboard: turn VOLUME down before switching the supply on or off.
 - **MIX (RV902, 10k lin):** square (`WAVE_SQ`) at one end, sine (`WAVE_SIN`) at the other;
-  the wiper feeds the line output. In the middle the mix is quieter than at either end:
-  the sine filter shifts each tone's phase (tb11: C4 about 90 deg, C5 about 120 deg against
-  the square), so the fundamentals partly cancel. The organ has the same behaviour.
-- **SINE OUT (J1201):** sine waveform buffer, the same level as WAVE OUT, for the scope.
+  the wiper feeds the line output. The sine buffer (U7D) is inverting (10k / 39k, x-3.9):
+  the sine filter lags each fundamental by 90..210 deg against the square, and with the sine
+  inverted the fundamentals add instead of cancelling, so the middle of the pot stays within
+  about 2 dB of either end (tb14; with a non-inverting buffer it dropped by up to 21 dB).
+- **SINE OUT (J1201):** sine waveform buffer, the same level as WAVE OUT (opposite polarity),
+  for the scope.
   The filter has card 4 values (fc 519 Hz): C4 is a clean sine (3rd harmonic about -28 dB),
   C5 sits at the cutoff and C6 (the 4' of key C5) is suppressed by about 34 dB. Test the
   sine with the 8' drawbar.

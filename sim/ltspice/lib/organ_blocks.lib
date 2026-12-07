@@ -131,7 +131,7 @@ RO Q0 Q {ROUT}
 * Master output summer: inverting, non-inverting input at VREF,
 * 10k per input, 10k feedback; output 1u in series, 10k to GND
 * ---------------------------------------------------------------------
-.subckt SUMMER6 I1 I2 I3 I4 I5 I6 VREF OUT VP VN params: RI=10k RF=10k
+.subckt SUMMER6 I1 I2 I3 I4 I5 I6 VREF OUT VP VN params: RI=10k RF=10k RL=10k
 R1 I1 S {RI}
 R2 I2 S {RI}
 R3 I3 S {RI}
@@ -141,7 +141,7 @@ R6 I6 S {RI}
 RF S SO {RF}
 X1 VREF S VP VN SO TL07X
 CO SO OUT 1u
-RL OUT 0 10k
+RL OUT 0 {RL}
 .ends SUMMER6
 
 * =====================================================================
@@ -301,6 +301,21 @@ RF BO FB 30k
 RG FB 0 10k
 RO BO OUT 470
 .ends WAVE_BUF
+
+* ---------------------------------------------------------------------
+* Inverting waveform buffer (sine path, from revision 5). Gain -39k/10k
+* = -3.9. RI is also the R of the 1u master output high-pass (to the
+* virtual ground), so use it after SUMMER6 with RL=1T. The sine filter
+* lags each fundamental by 90..210 deg against the square; with the sine
+* inverted the fundamentals add in the middle of the MIX pot instead of
+* cancelling (within 3 dB of either end instead of down to -26 dB).
+* ---------------------------------------------------------------------
+.subckt WAVE_BUF_INV IN OUT VP VN
+RI IN FB 10k
+X1 0 FB VP VN BO TL07X
+RF BO FB 39k
+RO BO OUT 470
+.ends WAVE_BUF_INV
 
 * ---------------------------------------------------------------------
 * MIX potentiometer (panel), 10k linear. POS 0 = square, 1 = sine.

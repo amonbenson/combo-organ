@@ -12,7 +12,8 @@ Open [organ.pd](organ.pd) in plugdata (tested with plugdata 0.9.3). DSP starts a
   single trigger) and `vibrato delay` (the NPN shunt holds the vibrato back after the first
   key: 10 % at 316 ms, 90 % at 528 ms).
 - **Drive**: overdrive fader, from clean (0) to maximum (1), on both outputs.
-- **Output**: crossfade between the master sine and master square outputs, plus volume. 2.5 V
+- **Output**: crossfade between the master sine (inverted, as by its inverting waveform buffer,
+  so the fundamentals add in the middle) and master square outputs, plus volume. 2.5 V
   at the output jack = 0 dBFS (the same scale as the LTspice WAV renders in
   [../results/audio](../results/audio)).
 

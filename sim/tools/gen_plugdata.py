@@ -820,17 +820,20 @@ def main_patch():
     dsd = p.obj(900, 570, "s $0-in")
     p.c(dm, 0, dsd, 0)
     # output section
-    p.text(400, 380, "output: square / sine mix, volume. 2.5 V at the jack = 0 dBFS", 60)
+    p.text(400, 380, "output: square / sine mix (sine inverted, as by its waveform buffer), volume. "
+                     "2.5 V at the jack = 0 dBFS", 60)
     sel = p.vslider(400, 420, 0, 1, 9900, "sine<->sq", "empty", h=100)
     vol = p.vslider(480, 420, 0, 1, 4950, "volume", "empty", h=100)
-    # crossfade: out = sine*(1-s) + square*s
+    # crossfade: out = square*s - sine*(1-s). The sine waveform buffer is inverting: the sine
+    # filter lags each fundamental by 90..210 deg, so the inverted sine adds to the square in
+    # the middle of the MIX pot instead of cancelling it.
     msq = p.obj(20, 540, "*~")
     msn = p.obj(140, 540, "*~")
     p.c(eng, 0, msq, 0)
     p.c(eng, 1, msn, 0)
     t1 = p.obj(400, 540, "t f f")
     p.c(sel, 0, t1, 0)
-    inv = p.obj(460, 570, "expr 1-$f1")
+    inv = p.obj(460, 570, "expr $f1-1")
     p.c(t1, 0, inv, 0)
     l1 = p.msg(400, 600, "$1 20")
     l2 = p.msg(460, 600, "$1 20")

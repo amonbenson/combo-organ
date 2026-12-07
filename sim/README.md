@@ -5,7 +5,7 @@ Simulation of the complete instrument at component level: every one of the 150 c
 V_REF and the master summers is in the netlist. The design document
 ([../docs](../docs)) is the specification. Where the simulation showed that a part of it would
 not work as intended with real component behaviour, the circuit was revised. Those revisions
-(R1–R14) are listed below and are carried over into the design document (revision 5).
+(R1–R15) are listed below and are carried over into the design document (revision 5).
 
 Current pitch layout: keys C3–C5, tones C2–E7 on octave cards 2–7, TOS = Raspberry Pi Pico 2
 producing C8–B8. Everything pitch-related comes from [tools/organ_spec.py](tools/organ_spec.py).
@@ -51,8 +51,8 @@ The tools run on Windows and macOS ([tools/ltspice.py](tools/ltspice.py) finds L
 limits of LTspice 17 for macOS: it does not know `.savestate`/`.loadstate`, so `run_sims.py`
 runs unsegmented there (no resume); and it saves no voltages of nodes inside subcircuits in
 batch mode (the preference has no effect), so checks that read internal nodes (tb04-tb06,
-tb09-tb12, sys02) need Windows or a newer LTspice. The revision-5 testbenches (tb08, tb13) bring
-every node they check out as a port; `verify_blocks.py --only tb08,tb13` re-checks just them.
+tb09-tb12, sys02) need Windows or a newer LTspice. The revision-5 testbenches (tb08, tb13, tb14) bring
+every node they check out as a port; `verify_blocks.py --only tb08,tb13,tb14` re-checks just them.
 `ltspice.prepare` links the LTspice standard libraries a netlist includes next to it (they
 are git-ignored). The full instrument costs about 3 s per simulated ms on an Apple M5 (LTspice
 17 for macOS, one thread), against 0.37 s/ms on the Windows PC below.
@@ -268,6 +268,20 @@ crosspoints and choppers behind them were half switched, and the DC operating po
 found by LTspice's last-resort source stepping (8 min instead of 9 s). demo_d checks the percussion in the full
 instrument, demo_e the delayed vibrato in the audio path.
 
+### R15 – Inverting sine waveform buffer (revision 5)
+
+With both waveform buffers non-inverting, the middle of the MIX pot was audibly quieter than
+either end. The sine filter lags each fundamental by 90° (lowest tone of a card) to about 210°
+(highest tone) against the square, so at the pot's middle the two fundamentals partly or almost
+fully cancel. tb14 (AC, card 4 filter, the whole square and sine paths into the pot and the
+102 kΩ line input): middle against the square end −3.2 dB at C4, −18.5 dB at A4, worst
+−21.6 dB. The sine waveform buffer is now inverting (10 kΩ / 39 kΩ, ×−3.9; the 10 kΩ input
+resistor doubles as the R of the 1 µF high-pass): the lag becomes −90° … +30°, the middle stays
+within 2.3 dB of the ends (C4 −2.3, A4 −0.1 dB) and the sine end is within ±0.7 dB of the
+square end. All octave cards share the filter shape, so this holds for every card; the
+remaining dip at the bottom tone of a card is the ordinary dip of a linear crossfade.
+tb11 uses the inverting buffer too; the plugdata patch inverts the sine in its MIX crossfade.
+
 ## Figures
 
 ![Key buffer envelope](results/figures/envelope.png)
@@ -294,6 +308,7 @@ See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
 | Vibrato and pitch CV (tb13) | LFO 3.41–9.49 Hz, ±4.93 V; ±16.5 cent at full depth, 0.14 cent while shunted; delay 10 % / 90 % at 317 / 528 ms; tune ±50.7 cent |
 | Overdrive (tb09) | see R9 |
 | Waveform buffer, output board (tb10) | ×3.81 to the MIX pot; line 0.46 V rms nominal / 1.95 V rms max; phones 32 Ω 65 mA peak max; THD ≤ 0.0013 %; mute −51.7 dB, power-on pop 194 → 0.5 mV, power-off pop 425 → 19 mV |
+| MIX pot (tb14) | fundamental at the middle vs the square end, card 4 tones C4–C5: rev. 4 (sine buffer non-inverting) −3.2 … −21.6 dB, rev. 5 (inverting) −0.1 … −2.3 dB; sine end within ±0.7 dB |
 | +12 V supply (tb12) | ≥ 58 dB rejection of the DC/DC output; 0.6 mV p-p residual of 100 mV p-p at 300 kHz; 26 mV for a 200 mA load step |
 
 ## System results

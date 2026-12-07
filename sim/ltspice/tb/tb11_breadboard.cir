@@ -8,9 +8,10 @@
 * One mixer for all tones, master square summer (4.7k feedback) + HPF.
 * Sine path (U7, breadboard sheet 12): the mixer output through the
 * octave card 4 sine filter, an inverting sine summer (4.7k feedback,
-* same polarity as the square) + HPF; both master outputs through a
-* waveform buffer (x4, 470R) into the MIX pot (middle), which feeds the
-* line-out input stage (~102k).
+* same polarity as the square) + 1u HPF into the inverting sine waveform
+* buffer (10k / 39k, x-3.9, 470R); the square through its waveform buffer
+* (x4, 470R); both into the MIX pot (middle), which feeds the line-out
+* input stage (~102k).
 *
 * Dummy loads for the parts not built (switched per CASE):
 *   BUSD  820R from each drawbar bus to GND   (23 released crosspoints)
@@ -166,9 +167,9 @@ XS MOUT I2 I3 I4 I5 I6 VREF MASTER VP VN SUMMER6 RF=4.7k
 
 * --- Sine path (U7), waveform buffers and MIX pot ----------------------
 XF MOUT SIN VP VN SINE_FILTER R1=28k C11=82n C21=1.5n R2=32.4k C12=27n C22=12n
-XSN SIN VREF VREF VREF VREF VREF VREF MSINE VP VN SUMMER6 RF=4.7k
+XSN SIN VREF VREF VREF VREF VREF VREF MSINE VP VN SUMMER6 RF=4.7k RL=1T
 XWQ MASTER WSQ VP VN WAVE_BUF
-XWN MSINE WSIN VP VN WAVE_BUF
+XWN MSINE WSIN VP VN WAVE_BUF_INV
 XMP WSQ WSIN WMIX MIX_POT POS=0.5
 RLINE WMIX 0 102k
 
