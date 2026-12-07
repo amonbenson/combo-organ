@@ -245,7 +245,7 @@ One TL074 and one 2N3904 replace the percussion DAC, the summing amplifier of th
 - **Depth and delay:** DEPTH pot (10 kΩ lin) across the triangle, 300 kΩ from its wiper to the node S. A 2N3904 from S to GND shunts the LFO while E is high (220 kΩ from E to its base, VIB DELAY switch: base at E or the 220 kΩ grounded). After the first key E falls through about 0.6 V at the base; the transistor lets go over 0.3–0.5 s, a smooth fade-in.
 - **Pitch CV N:** S → 1 µF film → N. The tune divider 2.4 kΩ / TUNE 10 kΩ lin / 2.4 kΩ runs from the Pico's 3.3 V (the ADC reference, so the tune is ratiometric) and feeds N through 22 kΩ; 100 nF from N to GND removes the switching residue of the shunt. N = 1.65 V ± 0.37 V (tune) ± 0.37 V (full vibrato); the Pico maps 0–3.3 V to ±75 cent.
 - Temperature: the shunt transistor and the diode drift a few mV/K, which only moves the delay by milliseconds; the coupling capacitor blocks any DC shift of S from the pitch.
-- Simulated (TB08, TB13): E idle 9.36 V, τ 156 ms, recharge 100 % within 100 ms; 2⅔′ tone with percussion −0.7 dB at 25 ms, −5.5 dB at 100 ms, −13.9 dB at 200 ms, −30 dB at 300 ms relative to the full bus (revision 3: −1 / −6.6 / −16.5 dB); legato notes get no new attack. LFO 3.41–9.49 Hz; vibrato ±16.5 cent at full depth, 0.14 cent residue while shunted; delay 10 % at 316 ms, 90 % at 528 ms (fast RATE); mean pitch shift while the shunt opens 2.4 cent; tune ±50.7 cent.
+- Simulated (TB08, TB13): E idle 9.36 V, τ 156 ms, recharge 100 % within 100 ms; 2⅔′ tone with percussion −0.9 dB at 25 ms, −6.5 dB at 100 ms, −15.8 dB at 200 ms, −33.3 dB at 300 ms relative to the full bus (revision 3: −1 / −6.6 / −16.5 dB); legato notes get no new attack. LFO 3.41–9.49 Hz; vibrato ±16.5 cent at full depth, 0.14 cent residue while shunted; delay 10 % at 317 ms, 90 % at 528 ms (fast RATE); mean pitch shift while the shunt opens 2.4 cent; tune ±50.7 cent.
 
 ### Waveform buffers (master card, 2×) and MIX pot (panel)
 
@@ -626,8 +626,10 @@ The whole instrument was simulated in LTspice: all 150 crosspoints, 65 choppers,
 | Sine filters (incl. Monte-Carlo 1 % / 2 %) | 3rd harmonic ≤ −30.4 dBc, ripple ≤ 1.3 dB (card 7: ≤ −46.7 dBc) |
 | Divider chain from the Pico 2 C8 | exact to 0.0002 cent, 50 % duty, 0.26 V low under load |
 | Any-key detector (TB08) | ANYN ±10.48 V; 1.85 ms after the first key, 13.6 ms after the last release; legato holds |
-| Percussion (TB08) | E τ 156 ms; 2⅔′ tone −0.7 / −5.5 / −13.9 / −30 dB at 25 / 100 / 200 / 300 ms relative to the full bus; legato notes get no new attack; PERC off: bus at the wiper voltage, tone −83 dB |
-| Vibrato and pitch CV (TB13) | LFO 3.41–9.49 Hz; ±16.5 cent at full depth; delay 10 % / 90 % at 316 / 528 ms; tune ±50.7 cent; pitch CV 2.41–3.12 V at the extremes |
+| Percussion (TB08) | E τ 156 ms; 2⅔′ tone −0.9 / −6.5 / −15.8 / −33.3 dB at 25 / 100 / 200 / 300 ms relative to the full bus; legato notes get no new attack; PERC off: bus at the wiper voltage, tone −82 dB |
+| Vibrato and pitch CV (TB13) | LFO 3.41–9.49 Hz; ±16.5 cent at full depth; delay 10 % / 90 % at 317 / 528 ms; tune ±50.7 cent; pitch CV 2.41–3.12 V at the extremes |
+| Percussion, full instrument (demo_d) | ANYN 1.85 ms after each first key, low through a legato line; E 9.36 V at every trigger; 2⅔′ bus lifted to 9.76 V; 2⅔′ tone −1.5 dB after the key, −13.8 dB 150 ms later; a legato key gets no new attack (−28 dB) |
+| Delayed vibrato, full instrument (demo_e, DEPTH 1, RATE 0.6) | staccato notes 0.3 cent p-p (no vibrato); held chord 34 cent p-p (±17 cent) at 5.54 Hz, 10 % / 90 % of full depth 344 / 538 ms after the chord; the TOS and the dividers follow the pitch CV within 0.15 cent rms; the LFO runs on unchanged across resumed simulation segments |
 | Overdrive (JFET, Appendix F; not in the signal path since revision 4) | DRIVE 0 clean; DRIVE 1: single note 2.4 % THD (H2 −32.5 dBc), full chord 21 % with 6.6 dB compression |
 | Master summer and output | 0.00 dB per input; high-pass 15.8 Hz |
 | Waveform buffer + MIX pot (TB10) | ×3.81 at the pot end; a three-note chord at full registration gives 4.9 V p-p |

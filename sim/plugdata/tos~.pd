@@ -1,5 +1,5 @@
 #N canvas 0 50 1150 460 12;
-#X text 20 10 tos~: top-octave synthesizer + divider chain. One phase accumulator per note name at the octave-2 frequency (Pico 2 TOS C8..B8 / 64 \, quantised to the 150 MHz clock). Each octave card derives its octave as wrap(2^(n-2) * phase) = output of (n-2) cascaded toggle flip-flops. Inlet: tuning factor (1 = A440 \; tune and vibrato \, like the Pico's ADC inputs). Outlets: 12-ch phase and 12-ch phase increment (f/sr) of octave 2., f 130;
+#X text 20 10 tos~: top-octave synthesizer + divider chain. One phase accumulator per note name at the octave-2 frequency (Pico 2 TOS C8..B8 / 64 \, quantised to the 150 MHz clock). Each octave card derives its octave as wrap(2^(n-2) * phase) = output of (n-2) cascaded toggle flip-flops. Inlet: tuning factor (1 = A440 \; tune and vibrato from the pitch CV \, ctl_block). Outlets: 12-ch phase and 12-ch phase increment (f/sr) of octave 2., f 130;
 #X obj 20 80 inlet;
 #X obj 140 80 loadbang;
 #X obj 140 110 t b b;

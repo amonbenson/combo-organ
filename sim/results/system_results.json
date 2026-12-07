@@ -1,32 +1,68 @@
 [
  [
   "demo_d_percussion",
-  "detector at the Pico pin: delay after each first key (firmware model assumes 2.0 ms)",
-  "1.97, 1.97, 1.97, 1.97, 1.94, 1.94, 1.94 ms",
+  "any-key detector ANYN: delay after each first key (incl. key contact)",
+  "1.85, 1.85, 1.85, 1.85, 1.83 ms",
   true
  ],
  [
   "demo_d_percussion",
-  "detector stays high through the legato line C5-B4-A4 (no retrigger)",
-  "min 3.18 V",
+  "ANYN stays low through the legato line C5-B4-A4 (no retrigger)",
+  "max -10.49 V",
   true
  ],
  [
   "demo_d_percussion",
-  "percussion DAC peak at each trigger",
-  "7.78, 7.78, 7.78, 7.78, 7.78 V",
+  "first-key envelope E at each trigger (recharged between the staccato notes)",
+  "9.36, 9.36, 9.36, 9.36, 9.36 V",
+  true
+ ],
+ [
+  "demo_d_percussion",
+  "2 2/3' bus (drawbar pushed in) lifted by the percussion at each trigger",
+  "9.76, 9.76, 9.76, 9.76, 9.77 V",
   true
  ],
  [
   "demo_d_percussion",
   "C4 staccato: 2 2/3' tone G5 just after the key / 150 ms later",
-  "-1.2 / -14.1 dB re one crosspoint",
+  "-1.5 / -13.8 dB re one crosspoint",
   true
  ],
  [
   "demo_d_percussion",
   "legato: 2 2/3' of C5 (G6) at its attack / of B4 (F#6) when played legato",
-  "-2.0 / -30.6 dB (B4 only gets the decaying tail, no new attack)",
+  "-2.3 / -28.1 dB (B4 only gets the decaying tail, no new attack)",
+  true
+ ],
+ [
+  "demo_e_vibrato",
+  "staccato notes (each < 300 ms): pitch CV swing, no vibrato",
+  "0.29 cent p-p",
+  true
+ ],
+ [
+  "demo_e_vibrato",
+  "held chord: pitch CV swing in its first 200 ms / after 800 ms (delayed vibrato)",
+  "0.3 / 34.0 cent p-p",
+  true
+ ],
+ [
+  "demo_e_vibrato",
+  "vibrato rate (LFO RATE pot 0.6)",
+  "5.54 Hz",
+  true
+ ],
+ [
+  "demo_e_vibrato",
+  "vibrato delay: 10 % / 90 % of full depth after the chord (running p-p over one LFO period, as tb13)",
+  "344 ms / 538 ms",
+  true
+ ],
+ [
+  "demo_e_vibrato",
+  "TOS note C8 follows the pitch CV (vibrato in the audio path; pitch over 8 periods)",
+  "34.7 cent p-p (pitch CV 34.0); tracking error 0.15 cent rms",
   true
  ],
  [

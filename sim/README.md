@@ -68,9 +68,10 @@ python sim/tools/run_sims.py sim/ltspice/system/demo_a_chords.cir sim/ltspice/sy
   (crash, reboot, killed job), the same command continues at the first unfinished segment.
   The analysis tools stitch `<name>.seg*.raw` together. Resuming a segment reproduces an
   uninterrupted run to within 1 mV.
-- **Memory-guarded.** At most 3 runs at once. A segment starts only with ≥ 6 GB of free RAM; below
-  3 GB the newest run is killed and requeued. Six simultaneous full-instrument runs had
-  previously exhausted the PC. One LTspice instance itself needs only about 100 MB. The raw
+- **Memory-guarded.** At most 2 runs at once. A segment starts only with ≥ 10 GB of free RAM;
+  below 8 GB the newest run is killed and requeued. Six simultaneous full-instrument runs had
+  previously exhausted the PC, and three runs plus an analysis crashed it once more (cause not
+  isolated: the analysis tools peak below 1 GB); with 2 runs free RAM stayed above 20 GB. One LTspice instance itself needs only about 100 MB. The raw
   reader ([tools/ltraw.py](tools/ltraw.py)) memory-maps the result files and converts one signal
   at a time, so multi-GB results are never loaded as a whole.
 - **Speed.** Cost per simulated millisecond of the full instrument:
@@ -84,9 +85,10 @@ python sim/tools/run_sims.py sim/ltspice/system/demo_a_chords.cir sim/ltspice/sy
   Waveform compression, a looser truncation tolerance, gear integration, slower edges and the
   alternate solver gave no gain. The ideal-divider library (`organ_cards_fast.lib`) is used
   for the mapping, drawbar-law and audio runs. The real CD4013 chain stays in the smoke test,
-  in sys02 and in tb06, which verify the divider chain itself. With 3 runs in parallel, the
-  complete system verification takes about 7 min of wall time, and the three 1.7 s audio
-  demos about 20 min.
+  in sys02 and in tb06, which verify the divider chain itself. With 2 runs in parallel, the
+  complete system verification and the five audio demos take about 1 h of wall time
+  (Windows, LTspice 26.1); demo_e with the pitch-following B-source library costs about the
+  same per segment as the fixed-pitch demos.
 
 ## Design revisions found by simulation
 
@@ -242,14 +244,16 @@ shunt, tune divider, pitch CV) verify the control block on its own:
 
 - The envelope E (4.7 kΩ / 1N4148 / 2.2 µF / 100 kΩ) first decayed with a slow tail that held
   the vibrato back for 0.45 s. A sweep of the discharge and base resistors gave 100 kΩ /
-  220 kΩ: τ 156 ms, vibrato 10 % at 316 ms, 90 % at 528 ms.
+  220 kΩ: τ 156 ms, vibrato 10 % at 317 ms, 90 % at 528 ms.
 - The integrator LFO sits at its balance point in a DC operating point; the testbenches and
-  the system netlists start it with `.ic V(T)=1` (in a real circuit noise does this).
+  the system netlists start it with `.ic V(T)=1` (in a real circuit noise does this). The `.ic`
+  only seeds the first operating point: segments resumed with `.loadstate` continue the LFO
+  without a restart (demo_e: no step at any boundary, LFO period 180.3–180.5 ms throughout).
 - The shunt transistor shifts the DC level at its collector while it opens; the 1 µF film
   coupling keeps it off the pitch (2.4 cent mean shift during the fade-in, 0.23 cent ripple
   after it).
-- Percussion by lifting the bottom of the 2⅔′ pot reproduces the revision-3 decay (−0.7 /
-  −5.5 / −13.9 / −30 dB at 25 / 100 / 200 / 300 ms against −1 / −6.6 / −16.5 dB) without the
+- Percussion by lifting the bottom of the 2⅔′ pot reproduces the revision-3 decay (−0.9 /
+  −6.5 / −15.8 / −33.3 dB at 25 / 100 / 200 / 300 ms against −1 / −6.6 / −16.5 dB) without the
   DAC and the summing amplifier. The behavioural DRAWBAR_PERC block used in the system netlists
   agrees with the real pot network within 66 mV (the NE5532 macromodel's input resistance).
 
@@ -258,7 +262,10 @@ shunt, tune divider, pitch CV) verify the control block on its own:
 The key card outputs ANYN, the master card contains the control block (CONTROL), and the TOS
 is instantiated in the system netlist: TOS (fixed pitch) or TOS_VCO, which follows the pitch
 CV like the firmware (exponential, 150 cent, 1 ms lag; global phase `$G_PH`, so the octave
-cards of `organ_cards_vco.lib` follow too). demo_d checks the percussion in the full
+cards of `organ_cards_vco.lib` follow too). `$G_PH` starts at −413 µs, where all 84 squares sit at
+a rail: started at 0, every C square and most dividers sat half-way up their rising edge, the
+crosspoints and choppers behind them were half switched, and the DC operating point was only
+found by LTspice's last-resort source stepping (8 min instead of 9 s). demo_d checks the percussion in the full
 instrument, demo_e the delayed vibrato in the audio path.
 
 ## Figures
@@ -283,8 +290,8 @@ See [results/block_results.md](results/block_results.md) (all PASS). Highlights:
 | Divider chain (tb06) | Pico C8 → C2 exact (0.0002 cent); 50 % duty; 0.26 V low under load |
 | Master summer (tb07) | 0.00 dB per input; output high-pass at 15.8 Hz |
 | Any-key detector (tb08) | ANYN ±10.48 V; low 1.85 ms after the first key, high 13.6 ms after the last release; legato holds it low |
-| Percussion (tb08) | E idle 9.36 V, τ 156 ms, recharge 100 % in 100 ms; 2⅔′ tone −0.7 / −5.5 / −13.9 / −30 dB at 25 / 100 / 200 / 300 ms re the full bus |
-| Vibrato and pitch CV (tb13) | LFO 3.41–9.49 Hz, ±4.93 V; ±16.5 cent at full depth, 0.14 cent while shunted; delay 10 % / 90 % at 316 / 528 ms; tune ±50.7 cent |
+| Percussion (tb08) | E idle 9.36 V, τ 156 ms, recharge 100 % in 100 ms; 2⅔′ tone −0.9 / −6.5 / −15.8 / −33.3 dB at 25 / 100 / 200 / 300 ms re the full bus |
+| Vibrato and pitch CV (tb13) | LFO 3.41–9.49 Hz, ±4.93 V; ±16.5 cent at full depth, 0.14 cent while shunted; delay 10 % / 90 % at 317 / 528 ms; tune ±50.7 cent |
 | Overdrive (tb09) | see R9 |
 | Waveform buffer, output board (tb10) | ×3.81 to the MIX pot; line 0.46 V rms nominal / 1.95 V rms max; phones 32 Ω 65 mA peak max; THD ≤ 0.0013 %; mute −51.7 dB, power-on pop 194 → 0.5 mV, power-off pop 425 → 19 mV |
 | +12 V supply (tb12) | ≥ 58 dB rejection of the DC/DC output; 0.6 mV p-p residual of 100 mV p-p at 300 kHz; 26 mV for a 200 mA load step |
@@ -305,6 +312,8 @@ complete instrument:
 | C3 + C4 with all drawbars | master summer at 3.45 V, far from saturation |
 | 35 ms after releasing everything | −73 dB |
 | Drawbar law (8′ stepped 0…1) | 0: −94 dB, 0.1: −65 dB, 0.2: −24.5 dB, 0.5: −7.9 dB, 1.0: −0.3 dB. The first 15 % of pot travel is dead (bus below 3 V) |
+| Percussion (demo_d: staccato C4 E4 G4, legato C5–B4–A4, chord) | ANYN low 1.83–1.85 ms after each first key and held low through the legato line; E back at 9.36 V at every trigger; 2⅔′ bus lifted to 9.76 V; G5 of C4 −1.5 dB just after the key, −13.8 dB 150 ms later; legato B4 −28.1 dB (no new attack) |
+| Delayed vibrato (demo_e: staccato C4 E4 G4, then a chord held 1.6 s; DEPTH 1, RATE 0.6) | staccato notes 0.29 cent p-p; chord 0.3 cent p-p in its first 200 ms, 34.0 cent p-p at full depth; rate 5.54 Hz; 10 % / 90 % of full depth 344 / 538 ms after the chord; TOS C8 follows the pitch CV (34.7 cent p-p, 0.15 cent rms tracking error) |
 
 ## Audio samples
 
@@ -316,27 +325,29 @@ instrument (master square and master sine output, 2.5 V = 0 dBFS, no normalisati
 | `demo_a_chords_*.wav` | C – F – G7 – C chords in the C3 octave, drawbars 16′ 8′ 4′ |
 | `demo_b_melody_*.wav` | arpeggio C4…C5, drawbars 8′ full, 2⅔′ ¾, 1⅗′ 0.6 |
 | `demo_c_registration_*.wav` | C3–E3–G3 held while the drawbars are pulled out one by one (8′, 16′, 4′, 2⅔′, 2′, 1⅗′) every 250 ms |
-| `demo_d_percussion_*.wav` | percussion with drawbars 16′ 8′: C4 E4 G4 staccato (each retriggers), legato C5–B4–A4 (one trigger), chord C3 G3 C4 |
+| `demo_d_percussion_*.wav` | percussion (control block) with drawbars 16′ 8′: C4 E4 G4 staccato (each retriggers), legato C5–B4–A4 (one trigger), chord C3 G3 C4 |
+| `demo_e_vibrato_*.wav` | delayed vibrato and percussion, drawbars 16′ 8′ 4′ (0.6): C4 E4 G4 staccato (no vibrato), then the chord C4 E4 G4 C5 held 1.6 s (vibrato fades in after about 0.3 s, ±17 cent at 5.5 Hz); TOS and dividers follow the pitch CV |
 | `<demo>_sine_drive0.5/1.0.wav` | the demos (sine output) played through the simulated JFET overdrive stage at DRIVE 0.5 / 1.0 (LTspice wavefile source, `make_overdrive_audio.py`) |
 
 ## Realtime model (plugdata)
 
 [plugdata/](plugdata) contains a playable Pure Data / plugdata model of the same circuit,
 generated from the same spec: one abstraction per circuit block, diodes as `min~`/`max~`
-clamps, band-limited raw squares, and the Pico 2 tune and vibrato. Each test patch replays an
+clamps, band-limited raw squares, and the revision-5 control block (first-key envelope,
+percussion, triangle LFO, vibrato shunt) with the exponential pitch law of the Pico 2. Each test patch replays an
 LTspice scenario, and the result is compared in
 [results/plugdata_vs_ltspice.md](results/plugdata_vs_ltspice.md): the drawbar law matches within
 0.1 dB (above position 0.2), the summing within 0.1 dB, and the full-polyphony card levels
-within 0.4 V; the overdrive matches tb09 within 0.23 dB in gain; the vibrato delay and the percussion
-single trigger behave as specified. Details: [plugdata/README.md](plugdata/README.md).
+within 0.4 V; the overdrive matches tb09 within 0.23 dB in gain. The control block holds the
+vibrato back after the first key (±0.12 Hz 50–290 ms after it, full ±16.5 cent later) and
+triggers the percussion once per phrase; the demo_d and demo_e renders match LTspice in rms
+envelope within a median of 0.1 dB. Details: [plugdata/README.md](plugdata/README.md).
 
 ## Open items (not covered by the simulation)
 
 - Pico 2 firmware on hardware, CD40109B level shifters and +5 V supply (the simulation uses
   ideal sources at the quantised frequencies; TOS_VCO follows the pitch CV without the
   quantisation to whole clock cycles).
-- The plugdata model still implements the revision-3 behaviour (digital vibrato and
-  percussion).
 - Backplane crosstalk of the 12 V raw squares into V_REF and the card outputs depends on the
   layout; check it at the PCB stage.
 - Op-amp models are typical-value macromodels, not vendor models.

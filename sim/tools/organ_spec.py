@@ -101,10 +101,16 @@ def pico_plan(a4: float = A4, f_sys: float = F_SYS):
 # pitch CV N, the Pico's only analog input. Values below = LTspice tb08 / tb13 results, used
 # by the behavioural models (plugdata).
 PERC_FOOT = "223"        # percussion on the 2 2/3' bus (3rd harmonic), hard-wired
-PERC_A = 7.8             # V added to the pushed-in 2 2/3' bus at the trigger (VSET + P (12 - VSET) / 12)
-PERC_TAU = 0.150         # s, first-key envelope decay (RD = 100k, CE = 2.2 uF; tb08: 156 ms)
-VIB_DELAY = 0.300        # s after the first key press before the vibrato starts (tb13: 10 % at 316 ms)
-VIB_FADE = 0.200         # s fade-in of the vibrato depth (tb13: 90 % at 528 ms)
+DETECTOR_ON = 1.85e-3    # s, ANYN falls after the first key press (tb08)
+DETECTOR_OFF = 13.6e-3   # s, ANYN rises after the last key release (tb08)
+E_IDLE = 9.36            # V, first-key envelope E while no key sounds (tb08)
+E_TAU = 0.156            # s, decay of E after the first key: CE (RD || RB) (tb08)
+E_TAU_CHARGE = 4.7e3 * 2.2e-6   # s, recharge of E through RC while no key sounds
+LFO_R1, LFO_R2, LFO_C = 47e3, 100e3, 1e-6   # Schmitt divider and integrator capacitor
+LFO_RMIN, LFO_RPOT = 56e3, 100e3            # integrator resistor: 56k + RATE pot (RATE 1 = fastest)
+VIB_CENT = 16.5          # cent, peak vibrato at full DEPTH (tb13: +-16.5 .. +-16.9 cent)
+VIB_10, VIB_90 = 0.317, 0.528   # s after the first key: vibrato at 10 % / 90 % of full depth (tb13)
+TUNE_CENT = 50.7         # cent at the stops of the TUNE pot (tb13)
 PICO_ADC_REFERENCE = 3.3  # V, ADC full scale = the Pico's 3.3 V (ratiometric tune pot)
 PITCH_CV_SPAN = 150      # cent over the ADC range: pitch = (N / 3.3 V - 0.5) * 150 cent
 # overdrive stage (one per master output, revision 3b): two J201 common-source stages

@@ -209,13 +209,17 @@ def peak_to_peak(t, y, start, stop):
     return y[window].max() - y[window].min()
 
 
-def note_cents(t, square, start, stop, nominal):
-    """Pitch of a square wave in cent re `nominal`, one value per period (rising edges)."""
+def note_cents(t, square, start, stop, nominal, periods=8):
+    """Pitch of a square wave in cent re `nominal` from rising edges `periods` periods apart, and the
+    times of the values. One period of C8 is 239 us; the raw file samples the edges every ~1 us, so a
+    single-period value carries several cent of edge-timing noise; 8 periods (1.9 ms) average it out
+    and are still short against the vibrato period."""
     window = (t > start) & (t < stop)
     tw, yw = t[window], square[window] - 6
     rising = np.where((yw[:-1] < 0) & (yw[1:] >= 0))[0]
     edges = tw[rising] - yw[rising] * (tw[rising + 1] - tw[rising]) / (yw[rising + 1] - yw[rising])
-    return 1200 * np.log2(1 / np.diff(edges) / nominal)
+    span = edges[periods:] - edges[:-periods]
+    return 1200 * np.log2(periods / span / nominal), (edges[periods:] + edges[:-periods]) / 2
 
 
 def demo_e(r, sc):
@@ -234,10 +238,20 @@ def demo_e(r, sc):
     rising = t[window][1:][(centred[:-1] < 0) & (centred[1:] >= 0)]
     rate = 1 / np.mean(np.diff(rising))
     check(name, "vibrato rate (LFO RATE pot 0.6)", f"{rate:.2f} Hz", 4 < rate < 9)
-    tos = note_cents(t, r["V(T0)"], held + 0.8, 2.4, pico_plan()[0]["f_real"])
+    from verify_blocks import vibrato_profile   # the same measure as tb13
+    tu, _, pp, _ = vibrato_profile(t, cents, 1 / rate)
+    after = tu > held
+    start = tu[np.argmax((pp > 0.1 * full) & after)] - held
+    complete = tu[np.argmax((pp > 0.9 * full) & after)] - held
+    check(name, "vibrato delay: 10 % / 90 % of full depth after the chord (running p-p over one LFO period, as tb13)",
+          f"{start*1e3:.0f} ms / {complete*1e3:.0f} ms", 0.25 < start < 0.4 and complete < 0.7)
+    tos, at = note_cents(t, r["V(T0)"], held + 0.8, 2.4, pico_plan()[0]["f_real"])
     tos_swing = tos.max() - tos.min()
-    check(name, "TOS note C8 follows the pitch CV (vibrato in the audio path)",
-          f"{tos_swing:.1f} cent p-p (pitch CV {full:.1f})", abs(tos_swing - full) < 0.2 * full)
+    error = tos - np.interp(at - 1e-3, t, cents)          # TOS_VCO: 1 ms ADC lag
+    error -= error.mean()
+    check(name, "TOS note C8 follows the pitch CV (vibrato in the audio path; pitch over 8 periods)",
+          f"{tos_swing:.1f} cent p-p (pitch CV {full:.1f}); tracking error {np.sqrt(np.mean(error ** 2)):.2f} cent rms",
+          abs(tos_swing - full) < 0.1 * full and np.sqrt(np.mean(error ** 2)) < 1)
 
 
 def main():

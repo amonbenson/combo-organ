@@ -26,6 +26,12 @@ Modelling approach (every block mirrors one circuit block; units V, mA, kOhm)
                    computed from R, C1, C2 at load time (bilinear / RBJ).
   master           inverting summers (gain RFSUM/10k), op-amp clip at
                    +/-10.5 V around V_REF, 1 uF / 10 k high-pass (15.9 Hz).
+  control block    revision 5 (analog, master card): any-key detector with its
+                   press / release delays, first-key envelope E (one-pole, charge
+                   and decay time constants of tb08), percussion P = E lifting the
+                   bottom of the 2 2/3' pot, triangle LFO (RATE pot), vibrato shunt
+                   as a function of E fitted to tb13, exponential pitch law of the
+                   Pico 2 firmware evaluated every 1 ms.
 Every constant above was checked against LTspice (sim/README.md).
 
 Multichannel rule (plugdata 0.9.3): phasor~, osc~, lop~, hip~, rpole~, biquad~
@@ -45,8 +51,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).parent))
 from organ_spec import KEYS, CARDS, TOS_OCT, SINE, RFSUM, pico_plan, midi_name  # noqa: E402
-from organ_spec import (PERC_A, PERC_TAU, VIB_DELAY, VIB_FADE, OD_GMAX, OD_RANGE, OD_GAIN,  # noqa: E402
-                        OD_CAB_R, OD_CAB_C1, OD_CAB_C2)
+from organ_spec import (DETECTOR_ON, DETECTOR_OFF, E_IDLE, E_TAU, E_TAU_CHARGE, LFO_R1, LFO_R2,  # noqa: E402
+                        LFO_C, LFO_RMIN, LFO_RPOT, VIB_CENT, VIB_10, VIB_90, TUNE_CENT,
+                        OD_GMAX, OD_RANGE, OD_GAIN, OD_CAB_R, OD_CAB_C1, OD_CAB_C2)
 
 FOOT = [("16'", -12), ("8'", 0), ("4'", 12), ("2 2/3'", 19), ("2'", 24), ("1 3/5'", 28)]
 LO = min(CARDS)                 # lowest octave card: the tos~ phases are generated at this octave
@@ -167,7 +174,7 @@ def tos():
     p.text(20, 10, "tos~: top-octave synthesizer + divider chain. One phase accumulator per note name "
                    f"at the octave-{LO} frequency (Pico 2 TOS C{TOS_OCT}..B{TOS_OCT} / {2 ** (TOS_OCT - LO)}, quantised to the 150 MHz clock). Each octave card derives its octave as "
                    f"wrap(2^(n-{LO}) * phase) = output of (n-{LO}) cascaded toggle flip-flops. "
-                   "Inlet: tuning factor (1 = A440; tune and vibrato, like the Pico's ADC inputs). "
+                   "Inlet: tuning factor (1 = A440; tune and vibrato from the pitch CV, ctl_block). "
                    f"Outlets: 12-ch phase and 12-ch phase increment (f/sr) of octave {LO}.", 130)
     tune = p.obj(20, 80, "inlet")
     lb = p.obj(140, 80, "loadbang")
@@ -278,99 +285,103 @@ def sk_lowpass():
     p.save("sk_lowpass~.pd")
 
 
-def pico():
-    """[pico_fw] model of the Pico 2 firmware (besides the 12 note generators, which tos~ models).
-    Left inlet: [tune <cent>( [vib depth <%>( [vib rate <Hz>( [vib delay <0/1>( [perc on <0/1>(
-    Right inlet: any-key-down state 0/1 (from the detector).
-    Outlet 1: TOS frequency factor (control, every 1 ms). Outlet 2~: percussion voltage (V)."""
-    p = Patch(1000, 640)
-    p.text(20, 10, "pico_fw: Pico 2 firmware model. Every 1 ms: factor = 2^(tune/1200) * (1 + depth/100 * g * "
-                   f"sin(2 pi rate t)), g = vibrato gate: 0 until {VIB_DELAY*1e3:.0f} ms after the first key press "
-                   f"(any-key detector), then a {VIB_FADE*1e3:.0f} ms fade-in, back to 0 when all keys are up; "
-                   "g = 1 with [vib delay 0(. Percussion: on the any-key rising edge the PWM DAC output "
-                   f"jumps to {PERC_A} V and decays with tau = {PERC_TAU*1e3:.0f} ms (3rd harmonic, normal, fast: "
-                   "hard-wired); [perc on 0/1( switches it.", 120)
+# vibrato shunt: depth factor g(E) = 1 / (1 + (E / E_HALF)^G_EXP), fitted so that g = 10 % / 90 %
+# at VIB_10 / VIB_90 after the first key while E decays from E_IDLE with E_TAU (tb13)
+E10 = E_IDLE * math.exp(-VIB_10 / E_TAU)
+E90 = E_IDLE * math.exp(-VIB_90 / E_TAU)
+G_EXP = math.log(81) / math.log(E10 / E90)
+E_HALF = math.sqrt(E10 * E90)
+
+
+def ctl_block():
+    """[ctl_block] model of the revision-5 control block and the Pico 2 pitch-CV firmware.
+    Left inlet: [tune <cent>( [vib depth <0..1>( [vib rate <0..1>( [vib delay <0/1>( [perc on <0/1>(
+    (DEPTH and RATE are pot positions like the LTspice CONTROL parameters; RATE 1 = fastest).
+    Right inlet: any key sounding 0/1 (detector output ANYN low = 1).
+    Outlet 1: TOS frequency factor (control, every 1 ms). Outlet 2~: percussion voltage P (V)."""
+    p = Patch(1100, 640)
+    p.text(20, 10, "ctl_block: revision-5 control block (master card) + Pico 2 pitch-CV firmware. First-key "
+                   f"envelope E: one-pole toward {E_IDLE} V (tau {E_TAU_CHARGE*1e3:.1f} ms) while no key sounds, "
+                   f"toward 0 (tau {E_TAU*1e3:.0f} ms) while a key sounds (single trigger). Percussion P = E "
+                   "(PERC switch). LFO: triangle, f = R2 / (4 R1 R C), R = 56k + 100k (1 - RATE). Vibrato shunt: "
+                   f"depth factor g = 1 / (1 + (E / {E_HALF:.3f} V)^{G_EXP:.2f}) (10 % / 90 % at "
+                   f"{VIB_10*1e3:.0f} / {VIB_90*1e3:.0f} ms, tb13); VIB DELAY off: g = 1. Every 1 ms: factor = "
+                   f"2^((tune + DEPTH {VIB_CENT} cent g tri) / 1200), the exponential law of the firmware.", 140)
     inl = p.obj(20, 110, "inlet")
-    iak = p.obj(600, 110, "inlet")
+    iak = p.obj(640, 110, "inlet")
     rt = p.obj(20, 140, "route tune vib perc", 30)
     p.c(inl, 0, rt, 0)
     rv = p.obj(160, 170, "route depth rate delay", 30)
     p.c(rt, 1, rv, 0)
-    rp = p.obj(400, 170, "route on")
+    rp = p.obj(420, 170, "route on")
     p.c(rt, 2, rp, 0)
     lb = p.obj(20, 200, "loadbang")
-    # vibrato gate g (0..1): delay after the first key, fade-in, reset when all keys are up
-    akt = p.obj(600, 200, "t f f")
+    # first-key envelope E (signal): rpole~ with coefficient and input set by the any-key state
+    sr = p.obj(800, 140, "samplerate~")
+    akt = p.obj(640, 170, "t f b")
     p.c(iak, 0, akt, 0)
-    sel = p.obj(600, 230, "sel 1 0")
-    p.c(akt, 0, sel, 0)
-    dl = p.obj(600, 260, f"delay {VIB_DELAY*1e3:.0f}")
-    p.c(sel, 0, dl, 0)
-    stp = p.msg(680, 260, "stop")
-    p.c(sel, 1, stp, 0)
-    p.c(stp, 0, dl, 0)
-    up = p.msg(600, 290, f"1 {VIB_FADE*1e3:.0f}")
-    p.c(dl, 0, up, 0)
-    dn = p.msg(680, 290, "0")
-    p.c(sel, 1, dn, 0)
-    gl = p.obj(600, 320, "line 0 1")
-    p.c(up, 0, gl, 0)
-    p.c(dn, 0, gl, 0)
-    # parameters for the 1 ms computation (cold inlets of the expr):
-    # $f2 tune, $f3 depth, $f4 gate g, $f5 vibrato-delay switch (g is used only when it is on)
-    ex = p.obj(20, 470, "expr pow(2, $f2/1200) * (1 + $f3/100 * if($f5, $f4, 1) * sin(6.28318531*$f1))", 40)
-    p.c(rt, 0, ex, 1)
-    p.c(rv, 0, ex, 2)
-    p.c(gl, 0, ex, 3)
-    p.c(rv, 2, ex, 4)
-    g0 = p.msg(700, 350, "0")            # gate closed until the first key (+ delay)
-    p.c(lb, 0, g0, 0)
-    p.c(g0, 0, gl, 0)
-    d0 = p.msg(780, 350, "1")            # vibrato delay on by default
-    p.c(lb, 0, d0, 0)
-    p.c(d0, 0, ex, 4)
-    # 1 ms tick, vibrato phase
+    p.c(akt, 1, sr, 0)
+    a0 = p.msg(720, 140, "0")
+    p.c(lb, 0, a0, 0)
+    p.c(a0, 0, akt, 0)
+    ex_e = p.obj(640, 210, f"expr exp(-1/(if($f1 > 0, {E_TAU}, {E_TAU_CHARGE:.6g})*$f2)); "
+                           f"(1 - exp(-1/(if($f1 > 0, {E_TAU}, {E_TAU_CHARGE:.6g})*$f2))) * if($f1 > 0, 0, {E_IDLE})", 60)
+    p.c(akt, 0, ex_e, 0)
+    p.c(sr, 0, ex_e, 1)
+    sx = p.obj(640, 270, "sig~")
+    sa = p.obj(800, 270, "sig~")
+    p.c(ex_e, 1, sx, 0)
+    p.c(ex_e, 0, sa, 0)
+    env = p.obj(640, 300, "rpole~")
+    p.c(sx, 0, env, 0)
+    p.c(sa, 0, env, 1)
+    p.text(720, 300, "E (V)")
+    # percussion P = E * PERC
+    pon = p.msg(420, 230, "0")
+    p.c(lb, 0, pon, 0)
+    pm = p.obj(640, 340, "*~ 0")
+    p.c(env, 0, pm, 0)
+    p.c(pon, 0, pm, 1)
+    p.c(rp, 0, pm, 1)
+    o2 = p.obj(640, 520, "outlet~")
+    p.c(pm, 0, o2, 0)
+    # 1 ms tick: sample E for the shunt (right outlet first), then advance the LFO phase
     met = p.obj(20, 320, "metro 1")
     p.c(lb, 0, met, 0)
-    ph = p.obj(20, 350, "f")
-    p.c(met, 0, ph, 0)
-    tph = p.obj(20, 380, "t f f")
+    tk = p.obj(20, 345, "t b b")
+    p.c(met, 0, tk, 0)
+    snap = p.obj(250, 380, "snapshot~")
+    p.c(env, 0, snap, 0)
+    p.c(tk, 1, snap, 0)
+    ph = p.obj(20, 380, "f")
+    p.c(tk, 0, ph, 0)
+    tph = p.obj(20, 410, "t f f")
     p.c(ph, 0, tph, 0)
-    inc = p.obj(100, 380, "+")
+    inc = p.obj(100, 410, "+")
     p.c(tph, 1, inc, 0)
-    rate0 = p.msg(180, 290, "6.5")
+    rate0 = p.msg(180, 290, "0.5")
     p.c(lb, 0, rate0, 0)
-    rs = p.obj(180, 350, "/ 1000")
+    rs = p.obj(180, 350, f"expr {LFO_R2:g}/(4*{LFO_R1:g}*({LFO_RMIN:g}+{LFO_RPOT:g}*(1-$f1))*{LFO_C:g})/1000", 30)
     p.c(rate0, 0, rs, 0)
     p.c(rv, 1, rs, 0)
     p.c(rs, 0, inc, 1)
-    wr = p.obj(100, 410, "wrap")
+    wr = p.obj(100, 440, "wrap")
     p.c(inc, 0, wr, 0)
     p.c(wr, 0, ph, 1)
+    # $f1 LFO phase, $f2 tune (cent), $f3 DEPTH, $f4 E (V), $f5 VIB DELAY switch
+    ex = p.obj(20, 480, f"expr pow(2, ($f2 + $f3*{VIB_CENT}*if($f5, 1/(1 + pow(max($f4, 0)/{E_HALF:.4f}, {G_EXP:.3f})), 1)"
+                        "*(1 - 4*abs($f1 - 0.5)))/1200)", 50)
     p.c(tph, 0, ex, 0)
-    o1 = p.obj(20, 520, "outlet")
+    p.c(rt, 0, ex, 1)
+    p.c(rv, 0, ex, 2)
+    p.c(snap, 0, ex, 3)
+    p.c(rv, 2, ex, 4)
+    d0 = p.msg(420, 290, "1")            # VIB DELAY on by default (as the LTspice CONTROL default)
+    p.c(lb, 0, d0, 0)
+    p.c(d0, 0, ex, 4)
+    o1 = p.obj(20, 560, "outlet")
     p.c(ex, 0, o1, 0)
-    # percussion envelope: on the rising edge of any-key (single trigger)
-    trig = p.obj(760, 230, "sel 1")
-    p.c(akt, 1, trig, 0)
-    tm = p.msg(760, 260, "0, 1e+09 1e+09")
-    p.c(trig, 0, tm, 0)
-    big = p.msg(860, 260, "1e+09")
-    p.c(lb, 0, big, 0)
-    vl = p.obj(760, 290, "vline~")
-    p.c(tm, 0, vl, 0)
-    p.c(big, 0, vl, 0)
-    pon = p.msg(400, 230, "0")          # off unless switched on (the main patch switch does)
-    p.c(lb, 0, pon, 0)
-    pa = p.obj(400, 300, f"* {PERC_A}")
-    p.c(pon, 0, pa, 0)
-    p.c(rp, 0, pa, 0)
-    pe = p.obj(760, 330, f"expr~ $f2*exp(-$v1/{PERC_TAU*1e3:g})", 25)
-    p.c(vl, 0, pe, 0)
-    p.c(pa, 0, pe, 1)
-    o2 = p.obj(760, 520, "outlet~")
-    p.c(pe, 0, o2, 0)
-    p.save("pico_fw.pd")
+    p.save("ctl_block.pd")
 
 
 def jfet_table(step=0.01, lo=-3.0, hi=3.0):
@@ -569,13 +580,13 @@ def octave_card():
 
 def engine(rfsum_default):
     """[organ_engine RFSUM] messages in: key <midi> <vel>, drawbar <0..5> <0..8>, tune <cent>,
-    vib depth|rate|delay <v>, perc on <0/1>, drive <0..1>.
+    vib depth|rate <0..1>, vib delay <0/1>, perc on <0/1>, drive <0..1>.
     Outlets: master square, master sine (after the overdrive, V), 6-ch card square outputs,
     6-ch card sine outputs, master square, master sine before the overdrive (V)."""
     p = Patch(2300, 1000)
     p.text(20, 10, "organ_engine: the whole instrument. Messages: [key <midi> <velocity>( "
                    "[drawbar <0..5> <0..8>( (16' 8' 4' 2 2/3' 2' 1 3/5') [tune <cent>( "
-                   "[vib depth <%>( [vib rate <Hz>( [vib delay <0/1>( [perc on <0/1>( [drive <0..1>(. "
+                   "[vib depth <0..1>( [vib rate <0..1>( (pot positions) [vib delay <0/1>( [perc on <0/1>( [drive <0..1>(. "
                    "Argument: master summer feedback resistor in ohm (default "
                    f"{rfsum_default:.0f}). Signal outlets in volts at the master output jacks.", 150)
     inl = p.obj(20, 80, "inlet")
@@ -583,8 +594,8 @@ def engine(rfsum_default):
     p.c(inl, 0, rt, 0)
     ks = p.obj(20, 140, "s $0-keys")
     p.c(rt, 0, ks, 0)
-    # Pico 2 firmware model -> tos~ (tune/vibrato) and percussion voltage
-    pico_ = p.obj(1600, 170, "pico_fw", 20)
+    # control block + Pico 2 pitch-CV firmware -> tos~ (tune/vibrato) and percussion voltage
+    pico_ = p.obj(1600, 170, "ctl_block", 20)
     for k, word in ((2, "tune"), (3, "vib"), (4, "perc")):
         pf = p.obj(1600 + 120 * (k - 2), 140, f"list prepend {word}")
         p.c(rt, k, pf, 0)
@@ -616,13 +627,36 @@ def engine(rfsum_default):
     p.c(at, 0, gt, 0)
     ch = p.obj(1950, 410, "change")
     p.c(gt, 0, ch, 0)
-    p.c(ch, 0, pico_, 1)
-    p.text(2030, 410, "-> pico_fw (any key down)")
+    # comparator delays (tb08): ANYN falls DETECTOR_ON after the first key press (key line passes
+    # 3 V) and rises DETECTOR_OFF after the last release (tone faded)
+    dsel = p.obj(1950, 440, "sel 1 0")
+    p.c(ch, 0, dsel, 0)
+    ton = p.obj(1950, 470, "t b b")
+    toff = p.obj(2100, 470, "t b b")
+    p.c(dsel, 0, ton, 0)
+    p.c(dsel, 1, toff, 0)
+    don = p.obj(1950, 530, f"delay {DETECTOR_ON*1e3:g}")
+    doff = p.obj(2100, 530, f"delay {DETECTOR_OFF*1e3:g}")
+    son = p.msg(2030, 500, "stop")
+    soff = p.msg(2180, 500, "stop")
+    p.c(ton, 1, soff, 0)
+    p.c(soff, 0, doff, 0)
+    p.c(ton, 0, don, 0)
+    p.c(toff, 1, son, 0)
+    p.c(son, 0, don, 0)
+    p.c(toff, 0, doff, 0)
+    m1 = p.msg(1950, 560, "1")
+    m0 = p.msg(2100, 560, "0")
+    p.c(don, 0, m1, 0)
+    p.c(doff, 0, m0, 0)
+    p.c(m1, 0, pico_, 1)
+    p.c(m0, 0, pico_, 1)
+    p.text(2030, 590, "-> ctl_block (any key sounding = ANYN low)")
     # drawbars
     dbr = p.obj(240, 140, "route 0 1 2 3 4 5", 40)
     p.c(rt, 1, dbr, 0)
     p.text(240, 170, "drawbar: pot 2.4k/10k/2.4k from 12 V, NE5532 follower (limit 9.8 V), 2 ms smoothing; "
-                     "+ percussion voltage on 2 2/3' (summing buffer); crosspoint current I_D (mA), soft diode knee "
+                     "2 2/3': pot bottom end at the percussion voltage P, V = Vw + P (12 - Vw) / 12; crosspoint current I_D (mA), soft diode knee "
                      "fitted to LTspice tb01: I_D = s ln(1+exp((V_D-V0)/s))/R", 80)
     lb = p.obj(860, 80, "loadbang")
     dbv = []
@@ -638,8 +672,8 @@ def engine(rfsum_default):
         ln = p.obj(x, 300, "line~")
         p.c(m, 0, ln, 0)
         src = ln
-        if k == 3:                      # 2 2/3' drawbar: summing buffer with the percussion DAC
-            ad = p.obj(x, 320, "+~")
+        if k == 3:                      # 2 2/3' drawbar: bottom of the pot network at P (revision 5)
+            ad = p.obj(x, 320, "expr~ $v1 + $v2*(12 - $v1)/12", 11)
             p.c(ln, 0, ad, 0)
             p.c(pico_, 1, ad, 1)
             src = ad
@@ -761,16 +795,18 @@ def main_patch():
         s = p.obj(x, 430, "s $0-in")
         p.c(m, 0, s, 0)
     # Pico 2 controls (ADC inputs and switches): messages to the engine
-    p.text(700, 215, "TOS (Pico 2): tune +-50 cent, linear vibrato depth (%) and rate (Hz), updated every 1 ms", 40)
-    for k, (lab, lo, hi, init, msg) in enumerate([("tune", -50, 50, 0, "tune $1"), ("vib %", 0, 1, 0.3, "vib depth $1"),
-                                                  ("rate", 3, 9, 6.5, "vib rate $1")]):
+    p.text(700, 215, f"control block: TUNE +-{TUNE_CENT} cent; vibrato DEPTH and RATE pots (0..1; "
+                     f"triangle LFO 3.4 .. 9.5 Hz, +-{VIB_CENT} cent at full depth)", 40)
+    for k, (lab, lo, hi, init, msg) in enumerate([("tune", -TUNE_CENT, TUNE_CENT, 0, "tune $1"),
+                                                  ("depth", 0, 1, 0.6, "vib depth $1"),
+                                                  ("rate", 0, 1, 0.6, "vib rate $1")]):
         x = 700 + 60 * k
         sl = p.vslider(x, 300, lo, hi, int(round((init - lo) / (hi - lo) * 12700)), lab, "empty")
         m = p.msg(x, 450, msg)
         p.c(sl, 0, m, 0)
         sm = p.obj(x, 480, "s $0-in")
         p.c(m, 0, sm, 0)
-    p.text(900, 215, "switches (Pico 2 inputs)", 20)
+    p.text(900, 215, "switches (control block)", 20)
     for k, (lab, msg, init) in enumerate([("percussion", "perc on $1", 1), ("vibrato delay", "vib delay $1", 1)]):
         tg = p.toggle(900, 270 + 40 * k, lab, init=init)
         m = p.msg(1100, 270 + 40 * k, msg)
@@ -837,6 +873,11 @@ def test_patch(sc, preroll=0.2, rfsum=None):
     for t, d in sc["drawbars"]:
         for k, f in enumerate(["16", "8", "4", "223", "2", "135"]):
             ev.append((t, "test-in", f"drawbar {k} {8 * d.get(f, 0.0):g}"))
+    vib = sc.get("vibrato", {})
+    ev += [(0.0, "test-in", f"perc on {int(bool(sc.get('percussion')))}"),
+           (0.0, "test-in", f"vib depth {vib.get('depth', 0):g}"),
+           (0.0, "test-in", f"vib rate {vib.get('rate', 0.5):g}"),
+           (0.0, "test-in", f"vib delay {int(vib.get('delay', 1))}")]
     for m, a, b in sc["notes"]:
         ev.append((a, "test-in", f"key {m} 100"))
         ev.append((b, "test-in", f"key {m} 0"))
@@ -912,7 +953,8 @@ def test_overdrive():
 
 def test_features():
     """test_features.pd: delayed vibrato and single-trigger percussion through organ_engine.
-    0.0 s: 8' only, vibrato 1 % at 6.5 Hz with delay, percussion off; key C4 0.1-1.1 s and 1.4-2.4 s.
+    0.0 s: 8' only, full vibrato DEPTH at RATE 1 (9.5 Hz) with delay, percussion off; key C4 0.1-1.1 s
+    and 1.4-2.4 s (the second press 300 ms after the release: E has recharged).
     2.5 s: vibrato off, percussion on; key C3 2.6-3.4 s, legato E3 2.9-3.4 s, C3 again 3.6-3.9 s.
     Records: ch1 master sine (before the overdrive), ch2 card-4 square output -> test/features_pd.wav"""
     p = Patch(900, 500)
@@ -922,7 +964,7 @@ def test_features():
     dsp = p.msg(20, 120, "; pd dsp 1")
     p.c(lb, 0, dsp, 0)
     ev = [(0.0, "test-in", f"drawbar {k} {8 if k == 1 else 0}") for k in range(6)]
-    ev += [(0.0, "test-in", "vib depth 1"), (0.0, "test-in", "vib rate 6.5"), (0.0, "test-in", "vib delay 1"),
+    ev += [(0.0, "test-in", "vib depth 1"), (0.0, "test-in", "vib rate 1"), (0.0, "test-in", "vib delay 1"),
            (0.0, "test-in", "perc on 0"), (0.0, "test-rec", "open -bytes 4 test/features_pd.wav"),
            (0.0, "test-rec", "start"),
            (0.1, "test-in", "key 60 100"), (1.1, "test-in", "key 60 0"),
@@ -970,7 +1012,7 @@ def all_tests(rfsum=None):
 if __name__ == "__main__":
     import sys
     rfsum = float(sys.argv[1]) if len(sys.argv) > 1 else RFSUM
-    blsquare(); tos(); keyline(); sk_lowpass(); pico(); overdrive(); octave_card(); engine(rfsum); main_patch()
+    blsquare(); tos(); keyline(); sk_lowpass(); ctl_block(); overdrive(); octave_card(); engine(rfsum); main_patch()
     all_tests()
     print("wrote", OUT)
 

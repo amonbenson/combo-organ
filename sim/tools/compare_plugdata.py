@@ -18,7 +18,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from analyze_system import lsq_levels, db, rms_db  # noqa: E402
 from wavio import read_wav  # noqa: E402
-from organ_spec import CARDS  # noqa: E402
+from organ_spec import CARDS, VIB_CENT  # noqa: E402
 
 LO = min(CARDS)
 
@@ -163,7 +163,8 @@ def overdrive():
 
 
 def features():
-    """Delayed vibrato and single-trigger percussion (plugdata test_features)."""
+    """Delayed vibrato and single-trigger percussion of the revision-5 control block (plugdata
+    test_features): full DEPTH at RATE 1, VIB DELAY on; PERC on for the second part."""
     x, sr = read_wav(str(PD / "features_pd.wav"))
     t = np.arange(len(x)) / sr
     y = x[:, 0]
@@ -172,10 +173,13 @@ def features():
     f = 1 / np.diff(tz)
     tm = tz[1:]
     dev = lambda a, b: (f[(tm >= a) & (tm < b)].max() - f[(tm >= a) & (tm < b)].min()) / 2
-    quiet = max(dev(0.15, 0.39), dev(1.45, 1.69))       # key at 0.1 / 1.4 s: no vibrato for 300 ms
-    full = min(dev(0.65, 1.05), dev(1.95, 2.35))        # after delay + fade-in: 1 % of 261.6 Hz = 2.6 Hz
-    check("features", "vibrato delay: deviation 0..290 ms after the first key / after delay + fade-in",
-          f"+-{quiet:.2f} Hz / +-{full:.2f} Hz (1 % depth = +-2.6 Hz)", quiet < 0.2 and 2.2 < full < 2.9)
+    quiet = max(dev(0.15, 0.39), dev(1.45, 1.69))       # key at 0.1 / 1.4 s: 50..290 ms after it
+    full = min(dev(0.65, 1.05), dev(1.95, 2.35))        # 550..950 ms after the key: full depth
+    nominal = 261.626 * (2 ** (VIB_CENT / 1200) - 1)
+    check("features", "vibrato delay: deviation 50..290 ms after the first key / 550..950 ms after it "
+          "(second press 300 ms after the release: E recharged)",
+          f"+-{quiet:.2f} Hz / +-{full:.2f} Hz (full depth +-{VIB_CENT} cent = +-{nominal:.2f} Hz)",
+          quiet < 0.3 and abs(full - nominal) < 0.15 * nominal)
     c = x[:, 1]
     ref = 4 / np.pi * 0.5 * 1.5e3 * 134e-6
     def amp(fr, a):
@@ -187,7 +191,7 @@ def features():
     g1, g2, b = amp(392.0, 2.6), amp(392.0, 2.8), amp(493.88, 2.95)
     g3 = amp(392.0, 3.6)
     check("features", "percussion (C3: G4 on card 4): first key / +200 ms / legato E3 (B4) / C3 again",
-          f"{g1:.1f} / {g2:.1f} / {b:.1f} / {g3:.1f} dB re one crosspoint", g1 > -4 and g2 < g1 - 15 and b < -40 and abs(g3 - g1) < 1)
+          f"{g1:.1f} / {g2:.1f} / {b:.1f} / {g3:.1f} dB re one crosspoint", g1 > -4 and g2 < g1 - 12 and b < -35 and abs(g3 - g1) < 1)
 
 
 def main():
@@ -196,7 +200,7 @@ def main():
             fn()
         except (KeyError, FileNotFoundError) as e:
             print(f"skipped {fn.__name__}: no LTspice/plugdata result yet ({e})")
-    for n in ("demo_a_chords", "demo_b_melody", "demo_c_registration"):
+    for n in ("demo_a_chords", "demo_b_melody", "demo_c_registration", "demo_d_percussion", "demo_e_vibrato"):
         if (PD / f"{n}_pd.wav").exists():
             try:
                 demo(n)

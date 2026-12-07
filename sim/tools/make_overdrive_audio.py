@@ -48,6 +48,6 @@ EOUT O2 0 OUT 0 0.4
 
 
 if __name__ == "__main__":
-    for d in ("demo_a_chords", "demo_b_melody", "demo_c_registration", "demo_d_percussion"):
+    for d in ("demo_a_chords", "demo_b_melody", "demo_c_registration", "demo_d_percussion", "demo_e_vibrato"):
         for drive in (0.5, 1.0):
             render(d, drive)

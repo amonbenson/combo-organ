@@ -87,6 +87,18 @@ def tos_phase(i):
 VCO_EDGE = 30
 
 
+def vco_phase0():
+    """Start value of the global TOS phase $G_PH. At $G_PH = 0 every pitch-following square sits on
+    (C: start delay 0) or near (the dividers, f / 2^k with the same start delay) its rising edge,
+    i.e. half-way between 0 and 12 V; the crosspoints and choppers they drive are then half switched,
+    and the DC operating point of the full instrument is only found by LTspice's last-resort source
+    stepping (a real flip-flop is never half-way). Start the phase where all 84 squares (TOS octave
+    and the six divider octaves) are farthest from an edge, searched over the first 3 ms."""
+    squares = [(r["f_real"] / 2 ** k, tos_phase(i)) for i, r in enumerate(pico_plan()) for k in range(7)]
+    margin = lambda t0: min(abs(math.sin(2 * math.pi * f * (t0 - d))) for f, d in squares)
+    return max((-k * 1e-6 for k in range(1, 3001)), key=margin)
+
+
 def vco_square(frequency, delay):
     """B-source expression of a 0/12 V square at `frequency` times the pitch factor, following
     the global TOS phase $G_PH (seconds of untuned time), rising at phase `delay`."""
@@ -173,11 +185,12 @@ def gen_tos():
           "* The ADC reading (averaged, every 1 ms) is modelled as a 1 ms first-order lag. The",
           "* phase $G_PH = integral of the pitch factor (s) is global, so the VCO octave cards",
           "* (organ_cards_vco.lib) follow it too. Quantisation to whole clock cycles is ignored.",
+          "* The phase starts where every square is at a rail (gen_organ.vco_phase0), not on an edge.",
           f".subckt TOS_VCO {outs} CV",
           "ECV CVB 0 CV 0 1",
           "RLAG CVB CVL 1k",
           "CLAG CVL 0 1u",
-          f"BPH $G_PH 0 V=idt(pwr(2,(V(CVL)/{PICO_ADC_REFERENCE}-0.5)*{span_octaves:.6g}),0)"]
+          f"BPH $G_PH 0 V=idt(pwr(2,(V(CVL)/{PICO_ADC_REFERENCE}-0.5)*{span_octaves:.6g}),{vco_phase0():.6g})"]
     for i, r in enumerate(pico_plan()):
         L.append(f"B{i} T{i}i 0 V={vco_square(r['f_real'], tos_phase(i))}   ; {r['note']}")
         L.append(f"R{i} T{i}i T{i} 300")

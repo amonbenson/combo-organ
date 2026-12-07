@@ -92,10 +92,10 @@ def plan(cir: Path, seg_len: float):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("netlists", nargs="+")
-    ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--segment", type=float, default=0.1, help="segment length in s (0 = no segmentation)")
-    ap.add_argument("--start-gb", type=float, default=6.0)
-    ap.add_argument("--floor-gb", type=float, default=3.0)
+    ap.add_argument("--start-gb", type=float, default=10.0)
+    ap.add_argument("--floor-gb", type=float, default=8.0)
     a = ap.parse_args()
     if sys.platform == "darwin" and a.segment:
         log("LTspice for macOS has no .savestate: running unsegmented (no resume)")

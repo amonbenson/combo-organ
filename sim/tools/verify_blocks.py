@@ -160,11 +160,9 @@ def tb07():
 
 
 def tone_level(t, out, start, frequency=392, length=0.02):
-    """Level of the 392 Hz tone at the mixer output in a window, dB re one full crosspoint."""
-    window = (t > start) & (t < start + length)
-    y = out[window] - out[window].mean()
-    hann = np.hanning(len(y))
-    amplitude = 2 * abs(np.sum(y * hann * np.exp(-2j * np.pi * frequency * t[window]))) / np.sum(hann)
+    """Level of the 392 Hz tone at the mixer output in a window, dB re one full crosspoint (resampled
+    to a uniform grid: LTspice time steps are not uniform)."""
+    amplitude = tone_amplitude(t, out, frequency, start, start + length)
     return 20 * np.log10(amplitude / (4 / np.pi * 0.5 * 1.5e3 * 134e-6) + 1e-12)
 
 

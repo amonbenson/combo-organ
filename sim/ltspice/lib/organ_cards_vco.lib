@@ -41,11 +41,12 @@ R11 T11i T11 300
 * The ADC reading (averaged, every 1 ms) is modelled as a 1 ms first-order lag. The
 * phase $G_PH = integral of the pitch factor (s) is global, so the VCO octave cards
 * (organ_cards_vco.lib) follow it too. Quantisation to whole clock cycles is ignored.
+* The phase starts where every square is at a rail (gen_organ.vco_phase0), not on an edge.
 .subckt TOS_VCO T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 CV
 ECV CVB 0 CV 0 1
 RLAG CVB CVL 1k
 CLAG CVL 0 1u
-BPH $G_PH 0 V=idt(pwr(2,(V(CVL)/3.3-0.5)*0.125),0)
+BPH $G_PH 0 V=idt(pwr(2,(V(CVL)/3.3-0.5)*0.125),-0.000413)
 B0 T0i 0 V=6+6*tanh(30*sin(2*pi*4185.968633*(V($G_PH)-0.000000e+00)))   ; C8
 R0 T0i T0 300
 B1 T1i 0 V=6+6*tanh(30*sin(2*pi*4434.983147*(V($G_PH)-8.342760e-05)))   ; C#8

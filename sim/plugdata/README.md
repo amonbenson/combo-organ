@@ -5,10 +5,12 @@ Open [organ.pd](organ.pd) in plugdata (tested with plugdata 0.9.3). DSP starts a
 - **Play** C3–C5 (MIDI 48–72) from a MIDI keyboard (`notein`) or the on-screen keyboard (ELSE `keyboard`).
 - **Drawbars** 16′ 8′ 4′ 2⅔′ 2′ 1⅗′, like real drawbars: pushed in at the top = 0, pulled
   out at the bottom = 8. The default is 8 8 8 0 0 0.
-- **TOS controls** of the Pico 2: tune ±50 cent, and linear vibrato depth (%) and rate (Hz),
-  recomputed every 1 ms like the firmware.
-- **Switches**: `percussion` (3rd harmonic, normal, fast; single trigger) and `vibrato delay`
-  (vibrato starts 300 ms after the first key, 200 ms fade-in).
+- **Control block** (revision 5, analog): TUNE ±50.7 cent, vibrato DEPTH and RATE pots (0–1;
+  triangle LFO 3.4–9.5 Hz, ±16.5 cent at full depth). The Pico 2 reads the resulting pitch CV
+  every 1 ms and applies it exponentially.
+- **Switches**: `percussion` (the first-key envelope lifts the bottom of the 2⅔′ drawbar pot;
+  single trigger) and `vibrato delay` (the NPN shunt holds the vibrato back after the first
+  key: 10 % at 316 ms, 90 % at 528 ms).
 - **Drive**: overdrive fader, from clean (0) to maximum (1), on both outputs.
 - **Output**: crossfade between the master sine and master square outputs, plus volume. 2.5 V
   at the output jack = 0 dBFS (the same scale as the LTspice WAV renders in
@@ -21,9 +23,9 @@ there, not in the patches.
 
 | File | Circuit block | How it is modelled |
 | --- | --- | --- |
-| `organ_engine.pd` | whole instrument | message input `key <midi> <vel>`, `drawbar <0..5> <0..8>`, `tune <cent>`, `vib depth/rate/delay <v>`, `perc on <0/1>`, `drive <0..1>`; outputs in volts (after the overdrive, plus the pre-overdrive outputs for the tests) |
-| `pico_fw.pd` | Pico 2 firmware | tune and linear vibrato factor every 1 ms with the vibrato gate (delay + fade-in), percussion envelope on the any-key rising edge |
-| any-key detector (in `organ_engine.pd`) | diode-OR + comparator | counts the held keys; "any key down" = count > 0 |
+| `organ_engine.pd` | whole instrument | message input `key <midi> <vel>`, `drawbar <0..5> <0..8>`, `tune <cent>`, `vib depth <0..1>`, `vib rate <0..1>`, `vib delay <0/1>`, `perc on <0/1>`, `drive <0..1>`; outputs in volts (after the overdrive, plus the pre-overdrive outputs for the tests) |
+| `ctl_block.pd` | control block (master card) + Pico 2 pitch-CV firmware | first-key envelope E as a switched one-pole (`rpole~`): toward 9.36 V with τ 10.3 ms while no key sounds, toward 0 with τ 156 ms while a key sounds; percussion voltage P = E (PERC switch); triangle LFO, f = R₂ / (4 R₁ R C) with R = 56 kΩ + 100 kΩ (1 − RATE); vibrato shunt as a depth factor g = 1 / (1 + (E / 0.626 V)^3.23), fitted to the 10 % / 90 % times of tb13; every 1 ms the frequency factor 2^((tune + DEPTH · 16.5 cent · g · triangle) / 1200) |
+| any-key detector (in `organ_engine.pd`) | diode-OR + comparator | counts the held keys; ANYN goes low 1.85 ms after the first key press and high 13.6 ms after the last release (tb08) |
 | `od_stage~.pd` | overdrive stage (JFET "tube" preamp) | two J201 stages: static transfer curve from LTspice tb09b as a table (`tabread4~`), coupling high-passes, bias shift of the bypassed source resistor and gate blocking (feedback via `s~`/`r~`); DRIVE = JFET input level + dry/wet crossfade; 3.5 kHz cabinet (`sk_lowpass~`). Matches tb09 within 0.23 dB in gain |
 | `tos~.pd` | Pico 2 TOS + divider chain | 12 `phasor~` at the octave-2 frequencies (Pico C8–B8, quantised to its 150 MHz clock, divided by 64). Octave n = `wrap~(2^(n-2) · phase)`, which is exactly what n−2 cascaded toggle flip-flops produce (phase-locked octaves, coincident rising edges). Inlet: tune/vibrato factor |
 | `blsquare~.pd` | raw squares | band-limited 0/1 square from the phase (PolyBLEP built from arithmetic only, so it runs on 12-channel signals and does not alias) |
@@ -34,7 +36,7 @@ there, not in the patches.
 | ↳ chopper | D_S, D_O | tone current × raw square |
 | ↳ mixer | TL074, 1.5 kΩ ∥ 4.7 nF | −1.5 kΩ · ΣI, `lop~` 22.6 kHz, clipped at the op-amp swing |
 | `sk_lowpass~.pd` | Sallen-Key stage | `biquad~` coefficients computed at load from R, C1, C2 (f0, Q) |
-| drawbars (in `organ_engine.pd`) | pot + NE5532 | wiper voltage from the 2.4k/10k/2.4k divider, limited to 9.8 V, converted to I_D with a soft diode knee fitted to LTspice tb01 (0.3 µA rms error) |
+| drawbars (in `organ_engine.pd`) | pot + NE5532 | wiper voltage from the 2.4k/10k/2.4k divider, limited to 9.8 V, converted to I_D with a soft diode knee fitted to LTspice tb01 (0.3 µA rms error). 2⅔′: bottom end of the pot network at P, bus = V_w + P (12 V − V_w) / 12 V |
 | master (in `organ_engine.pd`) | summers + output | inverting sum (gain RFSUM/10k), op-amp swing about V_REF, 15.9 Hz high-pass |
 
 Not modelled: the −75 dB idle leakage through the diode capacitances (see R1 in
@@ -42,11 +44,13 @@ Not modelled: the −75 dB idle leakage through the diode capacitances (see R1 i
 
 ### Percussion, delayed vibrato, overdrive
 
-All three are part of the circuit (design document revision 3) and are verified against
-LTspice: percussion in tb08 and the full-instrument run `demo_d_percussion`, the overdrive in
-tb09. The plugdata versions are checked by `test_features.pd` (vibrato silent for 290 ms after
-the first key, then ±2.62 Hz at 1 % depth; percussion first key −2 dB, legato key no new attack,
-retrigger after release) and `test_overdrive.pd` (all 15 tb09 cases).
+Percussion and delayed vibrato follow the revision-5 control block (design document, Section 5),
+verified in LTspice tb08 / tb13 and in the full-instrument runs `demo_d_percussion` and
+`demo_e_vibrato`. The overdrive is the revision-3b stage of tb09 (not in the signal path since
+revision 4). `test_features.pd` checks the control block (full DEPTH at RATE 1: no vibrato
+50–290 ms after the first key, full depth after 550 ms, again after a new phrase; percussion:
+first key loud, decayed 200 ms later, a legato key gets no new attack, a key after the release
+retriggers) and `test_overdrive.pd` the 15 tb09 cases.
 
 ### Multichannel rule
 
@@ -67,4 +71,4 @@ Results: [../results/plugdata_vs_ltspice.md](../results/plugdata_vs_ltspice.md).
 The test patches must sit next to the abstractions: `[declare -path]` did not resolve them in
 plugdata 0.9.3. Abstraction names must not collide with classes of the libraries plugdata
 preloads: an abstraction called `overdrive~` was silently replaced by a library object (hence
-`od_stage~` and `pico_fw`).
+`od_stage~`; the control block is `ctl_block`).
