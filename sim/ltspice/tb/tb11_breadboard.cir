@@ -6,6 +6,11 @@
 * dividers) -> TL074 comparator (threshold 1.65 V) -> 4.7k -> SQ, with a
 * 1N4148 clamp GND -> SQ. Replaces CD40109 + CD4013 for the prototype.
 * One mixer for all tones, master square summer (4.7k feedback) + HPF.
+* Sine path (U7, breadboard sheet 12): the mixer output through the
+* octave card 4 sine filter, an inverting sine summer (4.7k feedback,
+* same polarity as the square) + HPF; both master outputs through a
+* waveform buffer (x4, 470R) into the MIX pot (middle), which feeds the
+* line-out input stage (~102k).
 *
 * Dummy loads for the parts not built (switched per CASE):
 *   BUSD  820R from each drawbar bus to GND   (23 released crosspoints)
@@ -30,7 +35,8 @@
 *  7     2   1    1    0     0    1   real crosspoints only, card into the summer 6x
 *
 * Timeline: all released 0-20 ms; key C4 down at 20 ms; key C5 down at
-* 30 ms; both up at 70 ms; end 90 ms.
+* 30 ms; both up at 70 ms; key C4 alone again 100-200 ms (sine check,
+* analysed in 150-200 ms); end 200 ms.
 * ---------------------------------------------------------------------
 .include ../lib/organ_models.lib
 .include ../lib/organ_blocks.lib
@@ -103,7 +109,7 @@ VI8 DB8i DB8 0
 VI4 DB4i DB4 0
 
 * --- Keys --------------------------------------------------------------
-VK1 GK1 0 PWL(0 0 20m 0 20.01m 1 70m 1 70.01m 0)
+VK1 GK1 0 PWL(0 0 20m 0 20.01m 1 70m 1 70.01m 0 100m 0 100.01m 1)
 VK2 GK2 0 PWL(0 0 30m 0 30.01m 1 70m 1 70.01m 0)
 XK1 GK1 KC4i VP VN KEY_BUFFER
 XK2 GK2 KC5i VP VN KEY_BUFFER
@@ -158,6 +164,14 @@ RS6a MOUT I6 {if(N6,ON,OFF)}
 RS6b VREF I6 {if(N6,OFF,ON)}
 XS MOUT I2 I3 I4 I5 I6 VREF MASTER VP VN SUMMER6 RF=4.7k
 
+* --- Sine path (U7), waveform buffers and MIX pot ----------------------
+XF MOUT SIN VP VN SINE_FILTER R1=28k C11=82n C21=1.5n R2=32.4k C12=27n C22=12n
+XSN SIN VREF VREF VREF VREF VREF VREF MSINE VP VN SUMMER6 RF=4.7k
+XWQ MASTER WSQ VP VN WAVE_BUF
+XWN MSINE WSIN VP VN WAVE_BUF
+XMP WSQ WSIN WMIX MIX_POT POS=0.5
+RLINE WMIX 0 102k
+
 * --- Measurements ------------------------------------------------------
 .meas TRAN db8_rel   AVG V(DB8)    FROM 10m TO 19.5m
 .meas TRAN db8_both  AVG V(DB8)    FROM 45m TO 69m
@@ -179,8 +193,13 @@ XS MOUT I2 I3 I4 I5 I6 VREF MASTER VP VN SUMMER6 RF=4.7k
 .meas TRAN so_min    MIN V(XS:SO)  FROM 45m TO 69m
 .meas TRAN mas_c4    PP  V(MASTER) FROM 26m TO 29.5m
 .meas TRAN mas_both  PP  V(MASTER) FROM 45m TO 69m
+.meas TRAN wsq_c4    PP  V(WSQ)    FROM 150m TO 200m
+.meas TRAN wsin_c4   PP  V(WSIN)   FROM 150m TO 200m
+.meas TRAN wmix_c4   PP  V(WMIX)   FROM 150m TO 200m
+.meas TRAN wsq_both  PP  V(WSQ)    FROM 45m TO 69m
+.meas TRAN wsin_both PP  V(WSIN)   FROM 45m TO 69m
 
-.tran 0 90m 0 2u
+.tran 0 200m 0 2u
 .step param CASE list 0 1 2 3 4 5 6 7
-.save V(DB8) V(DB4) V(KC4) V(KC5) V(SQC5) V(SQD1) V(LC5) V(MOUT) V(XS:SO) V(MASTER) I(VI8) I(VIK1)
+.save V(DB8) V(DB4) V(KC4) V(KC5) V(SQC5) V(SQD1) V(LC5) V(MOUT) V(XS:SO) V(MASTER) V(SIN) V(MSINE) V(WSQ) V(WSIN) V(WMIX) I(VI8) I(VIK1)
 .end

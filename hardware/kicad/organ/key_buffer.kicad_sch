@@ -2177,7 +2177,7 @@
 	)
 	(symbol
 		(lib_id "power:-12V")
-		(at 68.58 104.14 0)
+		(at 68.58 104.14 180)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -2198,7 +2198,7 @@
 			)
 		)
 		(property "Value" "-12V"
-			(at 68.58 108.59 0)
+			(at 68.58 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects

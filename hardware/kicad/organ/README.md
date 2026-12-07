@@ -21,9 +21,10 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
 | 4, 5 | Drawbar 8' / 4' | `drawbar.kicad_sch` (one file, two instances) | drawbar buffer (master card, 6x); `POT_LOW` = bottom of the pot network (GND, or the percussion voltage on the percussion drawbar) |
 | 6, 7 | Key C4 / C5 | `key_buffer.kicad_sch` (one file, two instances) | key buffer + envelope RC (key card, 25x) |
 | 8 | Crosspoints and mixer | `crosspoints.kicad_sch` | crosspoints, choppers, mixer (octave card) |
-| 9 | Master output | `master_output.kicad_sch` | master square summer, output high-pass, waveform buffer x4 (master card); safe line out with VOLUME (output-board input stage) |
+| 9 | Master output | `master_output.kicad_sch` | master square summer, output high-pass, waveform buffer x4 (master card); MIX pot (square/sine) and safe line out with VOLUME (output-board input stage) |
 | 10 | Dummy loads | `dummy_loads.kicad_sch` | breadboard only: load test |
 | 11 | Control prototype | `control_prototype.kicad_sch` | control block (master card, revision 5): optional on the breadboard |
+| 12 | Sine path | `sine_path.kicad_sch` | octave-card sine filter (card 4 values) + master sine summer and waveform buffer x4; SINE OUT (J1201) |
 
 ## Conventions
 
@@ -31,13 +32,17 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
   add a key or a drawbar, place another sheet symbol for the same file; KiCad keeps the
   references per instance.
 - **References:** sheet page x 100 (R601 = first resistor on the key C4 page). Op-amp
-  packages are numbered U1-U6. A sheet may use one section of a shared TL074; the power
+  packages are numbered U1-U7. A sheet may use one section of a shared TL074; the power
   section (unit E) of every op-amp sits on the power sheet next to its decoupling caps,
-  except the optional U6, whose supply and decoupling stay on its own sheet (11).
-- **Nets:** sheet I/O through hierarchical labels; on the root, sheet pins are joined by
-  net labels of the same name. `VREF` is a global label. Net names follow the design
-  document: `DB_8`, `KEY_C4`, `L_C5` (tone node), `SQ_C5` (raw square), `MIX`, `CARD_SQ`.
-- **Grid:** 1.27 mm (50 mil); signal flow left to right; supplies as power symbols.
+  except U6 and U7, whose supply and decoupling stay on their own sheets (11, 12).
+- **Nets:** sheet I/O through hierarchical labels. On the root the main signal flow (tones,
+  drawbars, keys -> crosspoints -> master output and sine path) is wired; the side branches
+  to the dummy loads and the control block use net labels. `VREF` is a global label. Net
+  names follow the design document: `DB_8`, `KEY_C4`, `L_C5` (tone node), `SQ_C5` (raw
+  square), `MIX`, `CARD_SQ`, `WAVE_SQ`, `WAVE_SIN`.
+- **Grid:** parts and wires on 2.54 mm; signal flow left to right; supplies as power symbols.
+- **Layout:** the sheets are written by `../tools/layout_breadboard.py`; see
+  [../AGENTS.md](../AGENTS.md) for the drawing rules and the check workflow.
 - **Footprints** are through-hole parts so the same schematic can later go to a PCB.
 
 ## Op-amp allocation (breadboard)
@@ -50,6 +55,7 @@ Open `organ.kicad_pro` in KiCad 10 or later. Only the standard KiCad libraries a
 | U4 | drawbar 4' | drawbar 4' | drawbar 4' | drawbar 4' (4 in parallel) |
 | U5 | mixer | summer | waveform buffer x4 | line-out follower |
 | U6 (optional) | any-key comparator | percussion follower | LFO integrator | LFO Schmitt trigger |
+| U7 | sine filter stage 1 | sine filter stage 2 | sine summer | sine waveform buffer x4 |
 
 The drawbar buffer uses four TL074 sections with 47 ohm each because only TL074s are on
 hand; the full organ uses one NE5532 section per drawbar.
@@ -68,7 +74,10 @@ hand; the full organ uses one NE5532 section per drawbar.
 3. **Together.** JP301 2-3 (pitch CV from the control block), JP1103 2-3 (percussion on the
    4' bus), program `breadboard`: tune, vibrato with delay and percussion are audible.
 
-## Outputs (revision 4)
+The sine path (sheet 12, U7) can be added at any step: it only needs `CARD_SQ`, VREF and the
+supplies.
+
+## Outputs
 
 - **WAVE OUT (J901):** waveform buffer, gain 4 (30k / 10k) and 470 ohm, as in revision 4 of
   the design: 5 V p-p nominal (three-note chord at full registration), 0.36 V p-p per
@@ -79,6 +88,14 @@ hand; the full organ uses one NE5532 section per drawbar.
   TL074 follower (OPA2134 on the output board), VOLUME 10k log, 100 ohm tip / 100 ohm ring to
   GND (impedance-balanced; works with TRS and TS cables). There is no J112 mute on the
   breadboard: turn VOLUME down before switching the supply on or off.
+- **MIX (RV902, 10k lin):** square (`WAVE_SQ`) at one end, sine (`WAVE_SIN`) at the other;
+  the wiper feeds the line output. In the middle the mix is quieter than at either end:
+  the sine filter shifts each tone's phase (tb11: C4 about 90 deg, C5 about 120 deg against
+  the square), so the fundamentals partly cancel. The organ has the same behaviour.
+- **SINE OUT (J1201):** sine waveform buffer, the same level as WAVE OUT, for the scope.
+  The filter has card 4 values (fc 519 Hz): C4 is a clean sine (3rd harmonic about -28 dB),
+  C5 sits at the cutoff and C6 (the 4' of key C5) is suppressed by about 34 dB. Test the
+  sine with the 8' drawbar.
 
 ## Checks
 
@@ -87,6 +104,9 @@ kicad-cli sch erc --severity-all organ.kicad_sch                 # expected: 0 v
 kicad-cli sch export netlist --format kicadsexpr -o organ.net organ.kicad_sch
 kicad-cli sch export pdf -o organ.pdf organ.kicad_sch
 ```
+
+`python ../tools/check_sheets.py OUT_DIR [BASELINE_XML]` does all three, renders every page
+to PNG and lists the nets that changed against a baseline netlist.
 
 ## Growing into the full organ
 
